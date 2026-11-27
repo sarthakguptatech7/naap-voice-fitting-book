@@ -1,30 +1,32 @@
-# Naap demonstration plan
+# Naap demonstration recording
 
-Target length: 2 minutes 30 seconds. Use a screen recording and your natural voice. No face video is needed. Keep all customer records fictional. Use a supported browser and check microphone permission before recording.
+Final render: **2:34** (154.133333 seconds reported by the browser), within the portal's 3-minute limit, with **304 spoken words across English and Hindi**. The recording pairs real UI text-command interactions with AI-generated English narration using Neerja and Hindi command audio using Swara. All customer records are fictional. Keep the text-entry source visible and identify the audio as generated narration. The section times below are approximate.
+
+The current recording demonstrates the application flow and on-screen review. Live microphone recognition and device-spoken readback have not been validated; the cloud browser's speech-synthesis service was unavailable. The narration is separate from those services.
 
 ## 0:00-0:15 — The task
 
-"I'm Sarthak, and this is Naap, a fitting book a tailor can talk to. The tailor's hands are on the measuring tape. I want them to finish the record, including a correction, without repeatedly reaching for a keyboard."
+"This is Naap, a fitting book for the moment a tailor's hands are on the measuring tape. Built by Sarthak Gupta, it brings measurement, correction and a checked work slip into one small workflow."
 
-Show the actual app, with its fictional example label visible. Do not use a fabricated shop testimonial or claim field use.
+Show the actual app and identify Ravi as a fictional demonstration customer.
 
 ## 0:15-0:55 — Record a fitting
 
-Start the real microphone and say the tested Hindi/Hinglish command for Ravi's kurta: length 40, chest 38, waist 36, shoulder 17, sleeve 22.5 inches.
+Enter the tested Hindi/Hinglish command for Ravi's kurta through the visible command box: length 40, chest 38, waist 36, shoulder 17, sleeve 22.5 inches. The Swara audio reads the command while the recording shows the text-entry interaction.
 
-Show the actual recognition result. If a word is misheard, correct it naturally. Do not disguise typed example input as live voice.
+Show the resulting draft and its five measurements.
 
 ## 0:55-1:25 — The important correction
 
-Say the tested command for shortening the sleeve by half an inch. The sleeve should change from 22.5 to 22 while other measurements stay unchanged.
+Apply the tested command for shortening the sleeve by half an inch. Show the sleeve changing from 22.5 to 22 while the other measurements stay unchanged.
 
 "This is a change to an existing value. Saying 'set the sleeve to 23' is a different operation. An unclear command asks for clarification."
 
-Request readback. Then confirm. Show the saved work slip.
+Request review, show the written readback, then confirm. Show the saved work slip.
 
 ## 1:25-1:55 — Preserve the earlier garment record
 
-Open the saved order. Make one correction, read it back and confirm the revision. Show version 1 and version 2 with the changed field. Print preview or the work-slip view is enough; no physical printer is required.
+Open the saved order. Make one correction, review and confirm the revision. Show version 1 and version 2 with the changed field in the work-slip view.
 
 "The person stitching can see the confirmed value for this garment. An older version remains available."
 
@@ -32,16 +34,20 @@ Open the saved order. Make one correction, read it back and confirm the revision
 
 "The app starts without paid API keys. Measurements stay in this browser with an exportable backup. Speech support and its network connection depend on the browser, so the app also accepts Wispr Flow dictation in the command box."
 
-Show the real public repository and `docker compose up` verification only if the command has actually been run successfully. Do not present a terminal mockup.
+Show the [real public repository](https://github.com/sarthakguptatech7/naap-voice-fitting-book) and the completed [Verify Naap run](https://github.com/sarthakguptatech7/naap-voice-fitting-book/actions/runs/46081631192). That run passed the 160 checks, static build, Docker Compose startup, health endpoint and served-file checks.
 
-## 2:15-2:30 — Next proof
+## 2:15-2:34 — Next proof
 
-"My next step is five local tailors in Shahjahanpur. I'll compare the fitting tasks with their notebooks and check whether they choose to use Naap again. That pilot is planned; I haven't claimed results from it."
+"The next step is a free pilot with five local tailors in Shahjahanpur: compare the fitting tasks with their notebooks and check whether they choose to use Naap again."
 
 ## Genuine Flow contribution
 
-Before the final recording, use Wispr Flow to dictate a meaningful development or testing request into ChatGPT. Describe a real improvement you want, such as how the app should recover from an incorrect number. We can implement and verify that request and describe the contribution accurately. Do not claim the entire codebase was dictated when only particular development steps used Flow.
+The participant's Flow account is already registered and verified. Project-specific use remains pending documentation. A genuine contribution could be a meaningful development or testing request dictated with Flow, followed by the implemented change and its verification. Describe the actual contribution once it occurs.
 
 ## Publication
 
-Upload the completed recording to YouTube as unlisted or public. The portal rejects Drive and Vimeo links and limits the video to 3 minutes. Check the published video's duration and that it plays for a viewer without your account before final submission.
+**Verified direct watch page:** [Naap walkthrough](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/demo). `/demo.html` redirects to the canonical `/demo` page, which serves `/demo.mp4`. Native playback started successfully in the browser without an error. The page links back to the fitting book and the public source. The 160-test Docker CI result shown in the recording covers the published application base.
+
+**Published video:** [Naap on YouTube](https://www.youtube.com/watch?v=czOCOmgl-II), public on `@Sarthak.insight`. The public page shows **2:34**. The upload includes 41 timed English (India) caption entries with the Hindi words retained, and AI use was disclosed. YouTube playback remains unverified because its player continued buffering after a reload.
+
+**Round 2 submission complete:** the portal accepted this YouTube link together with the public repository, pitch PDF and live application. Verification was recorded at **5:22 am IST on 28 November 2026**; the entry is **Under review**. The shortlist decision is not yet known.

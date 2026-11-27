@@ -6,7 +6,19 @@ Prepared 28 November 2026, Asia/Kolkata. This file separates researched facts, t
 
 Naap is a hackathon prototype of a voice-operated fitting book for Hindi-speaking tailors. Its scoped flow records five kurta measurements in inches, supports explicit and relative corrections, requires readback and confirmation, and preserves earlier garment versions for the work slip. The interface uses browser speech services and a documented command parser; it is not an open-ended conversational agent. Records are stored in the browser. Speech support varies by device and may depend on a remote recognition service. The proposed first pilot is five tailoring shops in Shahjahanpur. No user interviews, adoption, measured productivity gains or market validation are claimed.
 
-**Release condition:** Reconcile that paragraph against the final code and QA. Delete any unimplemented capability before publication.
+## Verified release status
+
+- The public site opened successfully without signing in.
+- The [public source repository](https://github.com/sarthakguptatech7/naap-voice-fitting-book) at commit `2f76d4cefe016d2696ae26b0746bd7da7c0eea45` contains the exact 23-file prepared upload. Every Git blob hash and byte length matched; the five GitHub-editor files had no formatting differences.
+- [GitHub Actions run 46081631192](https://github.com/sarthakguptatech7/naap-voice-fitting-book/actions/runs/46081631192) passed in 29 seconds. It covered all 160 automated checks, the static build, real Docker Compose startup without secrets, and the health endpoint and served application files.
+- The actual browser interface passed the text-command capture, correction, review, confirmation, retrieval and version-history journey, including persistence after reload.
+- All three Round 1 activities passed their quality checks. Round 2 was submitted and verified at **5:22 am IST on 28 November 2026**, with the portal showing **Under review**. All submission checks were confirmed for Naap under **Livelihoods and small business**, **Uttar Pradesh**, as an extension of the Round 1 idea. The public repository, YouTube video, uploaded pitch PDF and live application were accepted. The shortlist decision is not yet known.
+
+The final demonstration is **2:34** with **304 spoken words across English and Hindi**. It uses AI-generated English narration (Neerja) and Hindi command audio (Swara) over real UI text-command footage. Live microphone recognition and device-spoken readback remain unvalidated; on-screen review worked when cloud speech synthesis was unavailable.
+
+The video is [published publicly on YouTube](https://www.youtube.com/watch?v=czOCOmgl-II); its public page shows **2:34**. The upload includes 41 timed caption entries in English (India), retaining the Hindi words, and discloses AI use. YouTube playback remains unverified because its player continued buffering after a reload.
+
+The [direct watch page](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/demo) is deployed and browser playback was verified. `/demo.html` redirects to `/demo`, serving `/demo.mp4`. The browser reported 154.133333 seconds of media, reached `readyState: 4`, and advanced past four seconds of native playback without an error. The successful CI result above covers the published application base.
 
 ## Primary source ledger
 
@@ -77,7 +89,7 @@ Naap is a hackathon prototype of a voice-operated fitting book for Hindi-speakin
 | --- | --- |
 | Five-field kurta record in inches | Actual schema and visible labels for length, chest, waist, shoulder and sleeve. |
 | Hindi/Hinglish/English commands | Tested documented phrases and fraction formats; unsupported inputs fail clearly. No blanket natural-language claim. |
-| Core flow by voice | Real speech capture, correction, readback, confirmation and retrieval after the start/permission action. Clicking sample commands is not voice evidence. |
+| Core flow by voice | **Pending real-device validation.** The recorded text-command workflow and generated narration verify the command/interface flow, not microphone capture. |
 | Set versus relative corrections | Tests show exact replacement versus addition/subtraction; a relative command with no baseline is rejected. |
 | Required readback | Save is blocked until readback; editing any reviewed value invalidates confirmation. |
 | Immutable earlier versions | Editing a saved record creates another snapshot; prior snapshots and their printable values remain unchanged. No tamper-proof or cryptographic claim. |
@@ -85,10 +97,10 @@ Naap is a hackathon prototype of a voice-operated fitting book for Hindi-speakin
 | Ambiguous retrieval | Multiple matches cause a choice rather than silently opening one. |
 | Local records and backup | Reload persistence, clear failure behavior, and real JSON export verified. Export alone is not an automatic recovery service. |
 | Printable work slip | Print preview/output uses the selected confirmed version, not mutable draft values. |
-| No key required | Fresh Docker Compose startup works without `.env`, credentials or account setup. |
+| No key required | **Verified in Actions run 46081631192:** Docker Compose startup, health response and served assets without `.env`, credentials or account setup. |
 | No raw-audio collection by Naap | Inspect implementation before claiming this; separate app storage from browser/provider audio processing. |
 | Original hackathon work | Repository history and build log document actual development; disclose ChatGPT assistance. |
-| Built using Wispr Flow | **Pending:** genuine dictation contribution and evidence. Verified signup alone does not prove development by voice. |
+| Built using Wispr Flow | The participant's account is registered and verified. A genuine project-specific dictation contribution remains **pending documentation**. |
 
 ## Proposed pilot — not results
 
@@ -111,7 +123,7 @@ Keep the initial pilot free. Interview for willingness to pay after actual use. 
 - Permitted founder identification: **Sarthak Gupta, builds at ZwightX AI Labs**.
 - Do not invent tailoring experience, a family tailoring business, government affiliation, customer access, interviews, funding, partnerships or field deployment.
 - Describe the project as original code developed with ChatGPT assistance. The founder must understand the code and the demonstrated behavior before presenting it.
-- Actual Wispr Flow dictation contribution has not yet been documented. Keep it pending until genuine use occurs. Do not stage typed text as voice input or claim generated narration is the founder speaking.
+- The participant's registered and verified Flow history is established; actual Flow use on this project has not yet been documented. Generated narration is identified by its voices and is not presented as the founder speaking.
 - Sample records and example-command buttons must remain labelled as samples. Parser tests are not human speech-recognition tests; synthetic speech tests are not real-user trials.
 
 ## Phrases to avoid
