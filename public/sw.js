@@ -1,0 +1,17 @@
+const CACHE = 'naap-workbook-v1';
+const SHELL = ['./','./index.html','./styles.css','./app.mjs','./core.mjs','./manifest.webmanifest'];
+self.addEventListener('install',event=>{
+  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate',event=>{
+  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('naap-workbook-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
+});
+self.addEventListener('fetch',event=>{
+  if(event.request.method!=='GET' || new URL(event.request.url).origin!==self.location.origin) return;
+  // Network first: a reload sees the current prototype. The cached shell is
+  // only a fallback; browser speech recognition can still require internet.
+  event.respondWith(fetch(event.request).then(response=>{
+    if(response.ok){const saved=response.clone();caches.open(CACHE).then(cache=>cache.put(event.request,saved));}
+    return response;
+  }).catch(()=>caches.match(event.request).then(cached=>cached || (event.request.mode==='navigate'?caches.match('./index.html'):Response.error()))));
+});

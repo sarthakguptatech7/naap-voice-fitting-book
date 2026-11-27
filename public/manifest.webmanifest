@@ -1,0 +1,11 @@
+{
+  "name": "Naap — The fitting book",
+  "short_name": "Naap",
+  "description": "A voice-first fitting book for neighbourhood tailors.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f5ed",
+  "theme_color": "#163f35",
+  "lang": "en-IN"
+}
