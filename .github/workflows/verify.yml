@@ -1,0 +1,31 @@
+name: Verify Naap
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test command and confirmation behavior
+        run: npm test
+      - name: Build static deployment
+        run: npm run build
+      - name: Start with Docker Compose and no secrets
+        run: docker compose up --build -d --wait
+      - name: Check the real app is served
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/health --output "$RUNNER_TEMP/naap-health.json"
+          curl --fail --silent --show-error http://localhost:8080/ --output "$RUNNER_TEMP/naap-index.html"
+          grep -qi 'Naap' "$RUNNER_TEMP/naap-index.html"
+          curl --fail --silent --show-error http://localhost:8080/core.mjs --output "$RUNNER_TEMP/naap-core.mjs"
+          grep -q 'processCommand' "$RUNNER_TEMP/naap-core.mjs"
+      - name: Container logs
+        if: always()
+        run: docker compose logs
+      - name: Stop containers
+        if: always()
+        run: docker compose down
