@@ -1,0 +1,11 @@
+.git
+.github
+.openai
+node_modules
+dist
+docs
+artifacts
+tests
+.env
+.env.*
+README.md

@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+tmp/
+*.log
+artifacts/qa/
+artifacts/*.zip
+artifacts/*.mp4
+artifacts/*.png
+.openai/local/

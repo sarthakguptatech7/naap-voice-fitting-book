@@ -1,0 +1,60 @@
+import http from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const portFlag = process.argv.indexOf('--port');
+const hostFlag = process.argv.indexOf('--host');
+const port = Number(portFlag >= 0 ? process.argv[portFlag + 1] : (process.env.PORT || 8080));
+const host = hostFlag >= 0 ? process.argv[hostFlag + 1] : '0.0.0.0';
+const types = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.pdf': 'application/pdf'
+};
+
+export function createServer(root = ROOT) {
+  return http.createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)');
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(405, { Allow: 'GET, HEAD' }); res.end('Method not allowed'); return;
+    }
+    let pathname;
+    try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
+    catch { res.writeHead(400); res.end('Invalid path'); return; }
+    if (pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(req.method === 'HEAD' ? '' : JSON.stringify({ status: 'ok', app: 'Naap' })); return;
+    }
+    const requested = pathname === '/' ? '/index.html' : pathname;
+    const target = path.resolve(root, '.' + requested);
+    const relative = path.relative(root, target);
+    if (relative.startsWith('..') || path.isAbsolute(relative) || requested.includes('\0')) {
+      res.writeHead(403); res.end('Forbidden'); return;
+    }
+    try {
+      if (!(await stat(target)).isFile()) { res.writeHead(404); res.end('Not found'); return; }
+      const body = await readFile(target);
+      res.writeHead(200, {
+        'Content-Type': types[path.extname(target)] || 'application/octet-stream',
+        'Content-Length': body.length,
+        'Cache-Control': 'no-cache'
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    } catch {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+    }
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  createServer().listen(port, host, () => {
+    console.log(`Naap is ready on port ${port}. No API keys are required.`);
+  });
+}
