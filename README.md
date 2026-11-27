@@ -2,7 +2,7 @@
 
 ## A fitting book you can talk to
 
-Naap is a focused voice-first notebook for a neighbourhood tailor. Record five kurta measurements, correct one value, hear the record back, and confirm a garment-specific work slip. A later fitting change creates a new version while the original measurements remain available.
+Naap is a focused voice-first notebook for a neighbourhood tailor. Record five kurta measurements, correct one value, review the record, and confirm a garment-specific work slip. A later fitting change creates a new version while the original measurements remain available.
 
 Built for **India Runs on Voice, Scaler × Wispr Flow**, November 2026. Author: **Sarthak Gupta, ZwightX AI Labs**.
 
@@ -73,7 +73,19 @@ npm test
 npm run build
 ```
 
-All 160 automated checks passed: 159 command/state checks and one static-server check. The text-input journey above was also exercised through the actual browser interface, including a second confirmed version and persistence after reload. The public site has been deployed; the latest source changes still need to be deployed to that site. All three Round 1 activities passed their quality checks. `.github/workflows/verify.yml` specifies a clean Docker Compose startup check with no secrets; that runtime check remains pending. See `docs/build-log.md` for completed checks and remaining real-device validation.
+The published application base passed all 160 automated checks: 159 command/state checks and one static-server check. The text-input journey above was also exercised through the actual browser interface, including a second confirmed version and persistence after reload.
+
+The public site opens without signing in. The [public source](https://github.com/sarthakguptatech7/naap-voice-fitting-book) at commit `2f76d4cefe016d2696ae26b0746bd7da7c0eea45` matches all 23 files in the prepared upload exactly. [Verify Naap run 46081631192](https://github.com/sarthakguptatech7/naap-voice-fitting-book/actions/runs/46081631192) passed, including Docker Compose startup without secrets and checks of the health endpoint and served application files. All three Round 1 activities passed their quality checks. See `docs/build-log.md` for the verification record.
+
+**Round 2 is submitted and verified.** The portal recorded verification at **5:22 am IST on 28 November 2026** and shows **Under review**. The repository, YouTube video, pitch PDF and live application were accepted with all submission checks confirmed. The shortlist decision is not yet known.
+
+### Demonstration recording
+
+The final recording is **2:34** with **304 spoken words across English and Hindi**. It pairs a real UI text-command walkthrough with AI-generated English narration using Neerja and Hindi command audio using Swara, showing capture, correction, on-screen review, confirmation and version history. Live microphone recognition and device-spoken readback remain unvalidated; the cloud browser used the written review fallback.
+
+**Verified direct watch page:** [Watch the Naap walkthrough](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/demo). The deployed page loaded the recording and native video playback started successfully without an error. `/demo.html` redirects to this canonical `/demo` page.
+
+**Published on YouTube:** [Watch Naap on YouTube](https://www.youtube.com/watch?v=czOCOmgl-II). The public page shows **2:34**, with 41 timed caption entries imported for English (India), including the Hindi words. YouTube playback remains unverified because its player continued buffering after a reload.
 
 ### Files
 
@@ -91,6 +103,6 @@ All 160 automated checks passed: 159 command/state checks and one static-server 
 
 ### Development and next validation
 
-The original implementation was created for this entry with ChatGPT coding assistance. Genuine Wispr Flow use during development and a real-device voice recording must be documented before claiming them in the submission. A verified Flow account by itself is not build evidence.
+The original implementation was created for this entry with ChatGPT coding assistance. The participant's Wispr Flow account is registered and verified for the hackathon. A project-specific Flow dictation contribution remains to be documented, alongside real-device microphone and spoken-readback checks.
 
 The proposed next step is a free five-shop pilot in Shahjahanpur, observing capture, correction, retrieval and work-slip handoff. No interviews, adoption, accuracy percentage or time savings are claimed. Existing tailoring products offer voice features; Naap's design focus is a complete, checked fitting interaction.
