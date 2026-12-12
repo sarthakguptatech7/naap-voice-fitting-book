@@ -32,7 +32,7 @@ export function createServer(root = ROOT) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(req.method === 'HEAD' ? '' : JSON.stringify({ status: 'ok', app: 'Naap' })); return;
     }
-    const requested = pathname === '/' ? '/index.html' : pathname;
+    const requested = pathname === '/' ? '/index.html' : pathname === '/demo' ? '/demo.html' : pathname;
     const target = path.resolve(root, '.' + requested);
     const relative = path.relative(root, target);
     if (relative.startsWith('..') || path.isAbsolute(relative) || requested.includes('\0')) {

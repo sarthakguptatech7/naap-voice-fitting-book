@@ -1,38 +1,40 @@
-# Naap
+# Naap · नाप
 
-## A fitting book you can talk to
+**A voice-first fitting book for neighbourhood tailors**
 
-Naap is a focused voice-first notebook for a neighbourhood tailor. Record five kurta measurements, correct one value, review the record, and confirm a garment-specific work slip. A later fitting change creates a new version while the original measurements remain available.
+Sarthak Gupta · ZwightX AI Labs · Solo finalist, India Runs on Voice · Scaler × Wispr Flow
 
-Built for **India Runs on Voice, Scaler × Wispr Flow**, November 2026. Author: **Sarthak Gupta, ZwightX AI Labs**.
+[Try the practice book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) · [Open your own book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/) · [Finale walkthrough](docs/finale.md) · [Field checks](docs/field-check.md)
 
-### Run it
+Ravi wants another kurta with the sleeve a quarter inch shorter. The tailor has both hands on the tape. Which number should reach the person stitching each garment?
 
-```sh
-docker compose up --build
-```
+Naap keeps **22½ inches** on the first slip and **22¼** on the new one. A repeat order gets its own number. An alteration to the same garment gets a new version. The tailor can review the difference before either change becomes permanent in the book.
 
-Open **http://localhost:8080**. No `.env`, API key, account, database or dependency-install step is needed. Docker must be installed and its engine running. Port 8080 must be free.
+## Try a fitting
 
-Or use Node 22 or later:
+Open the [practice book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1). The two sample customers are fictional. **Reset samples** restores the practice book without touching the separate personal book. Select a language and start listening in a supported browser, or enter one command at a time in the command field.
 
-```sh
-npm start
-```
+| Say or enter | Check |
+| --- | --- |
+| `Repeat order one` | Ravi's new draft references N001. The old note and due date stay with the old job. |
+| `Sleeve half an inch shorter, actually just a quarter` | Only the final adjustment applies. Compare 22½ with 22¼. |
+| `Finished garment measurements` | The measurement basis appears on the slip. |
+| `नोट नीले बटन लगाएँ` | The new work note asks for blue buttons. |
+| `Read back` | Check the name, all five values, the basis and the note. |
+| `Confirm` | In a fresh practice book the new slip is N003. N001 still shows 22½. |
+| `Show Ravi` | Choose between the two jobs by number or position. |
 
-The dependency-free Node server serves exactly the files in `public/`. `npm run build` copies those same files into `dist/` for static HTTPS hosting.
+Try the correction in Hindi with `आस्तीन आधा इंच कम, नहीं सिर्फ एक चौथाई इंच कम`. Try `Sleeve 60 cm` after review. Naap should preserve the previous value and require a fresh review. Use `Edit order N001` for a change to the first garment.
 
-### A short walkthrough
+### Let someone else set the task
 
-1. Open the app and start a new fitting. Demonstration records and example-command controls are labelled as examples.
-2. Start a listening session in a supported browser, or dictate into the command box with Wispr Flow or your keyboard's dictation.
-3. Record a customer and five measurements in inches: length, chest, waist, shoulder and sleeve.
-4. Correct a field. An absolute value and a relative alteration are different operations.
-5. Request readback, then confirm. Changes after readback require another review.
-6. Retrieve the order. A revision preserves earlier confirmed snapshots.
-7. Print the work slip or export a JSON backup.
+In practice mode, choose **Timed fitting**, select one of the five fields and an adjustment, then start. The first confirmed save stops the timer. Inspect whether the source stayed intact, the new order refers to it, the chosen field changed correctly and the other four stayed the same.
 
-Try this sequence in the command box or through a supported dictation service:
+The result separates microphone commands, submitted text and command controls. It includes clarifications and speech errors. These counts cover the current attempt and do not count every tap. Use the [paired observation sheet](docs/field-check.md) for a real comparison with paper.
+
+## Start a new fitting
+
+Open an empty book and try these separate turns with the supported Hindi, Hinglish and English vocabulary.
 
 ```text
 Ravi ka naya kurta. Lambaai chalis, seena adtees, kamar chhattis, kandha satrah, aasteen saadhe baais inch.
@@ -42,67 +44,33 @@ Haan, save karo
 Ravi ka kurta dikhao
 ```
 
-This creates a kurta record with a 22.5-inch sleeve, changes the sleeve to 22 inches, reviews the record, saves once, and retrieves it. The prototype supports a bounded vocabulary. It does not infer a cutting pattern, fit or seam allowance from the supplied numbers.
+Naap records length, chest, waist, shoulder and sleeve in inches. State whether the values describe the body or the finished garment. Where a flat width could be confused with a circumference, record the convention in the note and verify it with the person stitching. The tailor still decides ease, seam allowance, pattern and fit. Review the slip before sharing, copying or printing it.
 
-### Why the correction matters
+## Run locally
 
-With a sleeve currently at 22.5 inches:
-
-| Instruction | Result |
-| --- | --- |
-| Set sleeve to 22 inches | 22 inches |
-| Shorten sleeve by half an inch | 22 inches |
-| Set sleeve to half an inch | Requires validation; never treated as a relative edit |
-
-The interface keeps unconfirmed changes separate from the saved work slip. Repeated confirmation cannot create duplicate orders. Ambiguous customer names require clarification. Each confirmed revision keeps the earlier snapshot.
-
-### Speech, privacy and storage
-
-- Browser speech recognition depends on browser support, permission, language availability and network conditions. Microphone recognition on remote sites normally needs HTTPS. Localhost is suitable for local testing.
-- Browser recognition may send audio to its speech provider. Naap does not implement its own audio recording store and does not promise offline speech.
-- Browser text-to-speech depends on installed voices. The written record stays visible if a suitable voice is unavailable.
-- The visible command box supports Wispr Flow, device dictation and manual entry through the same parser. Example-command buttons test the command flow; they are not evidence of microphone recognition.
-- Records stay in this browser's local storage. There is no cloud account or multi-device sync. Clearing browser data or losing the device can lose records, so use the JSON backup.
-- The application preserves versions in ordinary local data. This is useful edit history, not a tamper-proof audit system.
-- Sample names and orders are fictional. Use fictional data when reviewing a public demo.
-
-### Verification
+Use Node.js 22 or later and run `npm start`, or run `docker compose up --build` with Docker running. Open [localhost on port 8080](http://localhost:8080/?practice=1). No application dependencies, API credentials, database or environment file are required. The local and hosted books use separate browser storage.
 
 ```sh
 npm test
 npm run build
 ```
 
-The published application base passed all 160 automated checks: 159 command/state checks and one static-server check. The text-input journey above was also exercised through the actual browser interface, including a second confirmed version and persistence after reload.
+The test suite covers parsing, order history, corrections, simulated speech events, restore validation, the handoff slip, timed tasks and HTTP serving. The build copies the public app into `dist/` for static hosting.
 
-The public site opens without signing in. The [public source](https://github.com/sarthakguptatech7/naap-voice-fitting-book) at commit `2f76d4cefe016d2696ae26b0746bd7da7c0eea45` matches all 23 files in the prepared upload exactly. [Verify Naap run 46081631192](https://github.com/sarthakguptatech7/naap-voice-fitting-book/actions/runs/46081631192) passed, including Docker Compose startup without secrets and checks of the health endpoint and served application files. All three Round 1 activities passed their quality checks. See `docs/build-log.md` for the verification record.
+## Speech, storage and evidence
 
-**Round 2 is submitted and verified.** The portal recorded verification at **5:22 am IST on 28 November 2026** and shows **Under review**. The repository, YouTube video, pitch PDF and live application were accepted with all submission checks confirmed. The shortlist decision is not yet known.
+- Browser speech recognition needs a compatible browser, microphone permission and HTTPS or localhost. The browser's speech provider may process audio remotely. Spoken readback depends on installed voices. The cached interface does not guarantee offline recognition.
+- Wispr Flow or device dictation can enter text in the command field. Naap counts it as text because the app cannot identify which keyboard or dictation tool supplied it.
+- Records and drafts live in this browser on this device. Clearing storage can erase them. Keep JSON backups private. Restore validates a file and offers a preview in an empty book. There is no account, cloud sync or tamper-proof history.
+- The [Round 2 recording](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/demo) and [YouTube copy](https://www.youtube.com/watch?v=czOCOmgl-II) show the earlier text-command workflow with AI narration. Live microphone accuracy, spoken readback on the judging laptop and time saved in real shops still need direct measurement.
 
-### Demonstration recording
+## Explore the project
 
-The final recording is **2:34** with **304 spoken words across English and Hindi**. It pairs a real UI text-command walkthrough with AI-generated English narration using Neerja and Hindi command audio using Swara, showing capture, correction, on-screen review, confirmation and version history. Live microphone recognition and device-spoken readback remain unvalidated; the cloud browser used the written review fallback.
-
-**Verified direct watch page:** [Watch the Naap walkthrough](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/demo). The deployed page loaded the recording and native video playback started successfully without an error. `/demo.html` redirects to this canonical `/demo` page.
-
-**Published on YouTube:** [Watch Naap on YouTube](https://www.youtube.com/watch?v=czOCOmgl-II). The public page shows **2:34**, with 41 timed caption entries imported for English (India), including the Hindi words. YouTube playback remains unverified because its player continued buffering after a reload.
-
-### Files
-
-| File | Purpose |
+| File | What to look for |
 | --- | --- |
-| `public/core.mjs` | Explicit command parsing, numeric handling and record state |
-| `public/app.mjs` | Voice input, readback, local storage and interface |
-| `public/styles.css` | Responsive fitting-workbook layout |
-| `server.mjs` | Dependency-free static server and health endpoint |
-| `docker-compose.yml` | One-command local startup |
-| `tests/` | Behaviour and server checks |
-| `docs/round-1.md` | Prepared idea, build prompt and impact answers |
-| `docs/evidence.md` | Sources and boundaries for market and product claims |
-| `docs/build-log.md` | Actual development and verification evidence |
-
-### Development and next validation
-
-The original implementation was created for this entry with ChatGPT coding assistance. The participant's Wispr Flow account is registered and verified for the hackathon. A project-specific Flow dictation contribution remains to be documented, alongside real-device microphone and spoken-readback checks.
-
-The proposed next step is a free five-shop pilot in Shahjahanpur, observing capture, correction, retrieval and work-slip handoff. No interviews, adoption, accuracy percentage or time savings are claimed. Existing tailoring products offer voice features; Naap's design focus is a complete, checked fitting interaction.
+| [Command engine](public/core.mjs) | Numeric grammar, corrections, clarification, confirmation, repeat orders and revision history |
+| [Speech handling](public/speech.mjs) | Recognition events, partial results and duplicate handling |
+| [App](public/app.mjs) · [Language labels](public/labels.mjs) | Input, coaching, review, persistence and bilingual controls |
+| [Backups](public/backup.mjs) · [Work slips](public/slip.mjs) · [Practice checks](public/trial.mjs) | Recovery, single-job handoff and independently checked tasks |
+| [Tests](tests/) · [Server](server.mjs) | Reproducible checks and local serving |
+| [Build log](docs/build-log.md) · [Evidence](docs/evidence.md) · [Round 1](docs/round-1.md) | What was verified, source links and the original pitch |
