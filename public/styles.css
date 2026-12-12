@@ -184,3 +184,19 @@ button,.button,.language-switch button,.book-toolbar .button,.sheet-actions .but
 .practice-notice{justify-content:flex-start}
 .feedback-symbol{display:none}
 @media screen and (max-width:640px){.practice-notice button{padding:0 3px}.practice-notice>span{font-size:.83rem}.practice-notice{gap:0 10px}}
+
+#practice-check,#try-check{text-underline-offset:4px;font-size:.92rem;color:var(--green);font-weight:650}
+#try-check{display:inline-flex;margin:9px 0 0 16px;align-items:center;min-height:40px}
+#practice-check[hidden],#try-check[hidden]{display:none}
+.pass-panel{display:flex;flex-direction:column;gap:12px;margin:10px 0;font-size:1rem;line-height:1.5}
+.pass-panel .check-qr{width:min(270px,95%);background:#fff;align-self:center}
+.pass-panel .pass-actions{display:flex;flex-wrap:wrap;gap:9px}
+.pass-panel .pass-actions a{text-decoration:none}
+.pass-panel small{font-size:.875rem;color:#506359;display:block}
+.pass-panel label{padding-top:14px;border-top:1px solid #ccd6c8;font-weight:650}
+.pass-panel textarea{width:100%;padding:8px;font:inherit;font-size:16px;color:var(--ink);border:1px solid #95a89e;border-radius:6px;resize:vertical}
+.pass-panel .pass-response:not(:empty){padding:14px 16px;background:#f2f0df;border-radius:6px}
+.pass-panel p{margin:0}
+.pass-panel .pass-response p{margin:7px 0}
+.pass-panel>span:empty,.pass-panel .pass-response:empty{display:none}
+@media (max-width:640px){#try-check{display:flex;margin:0;justify-content:flex-start}.practice-notice{flex-wrap:wrap}#practice-check{padding:9px 0}.saved-actions button{flex:1 1 130px}}

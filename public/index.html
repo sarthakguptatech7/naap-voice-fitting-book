@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23163f35'/%3E%3Cpath d='M18 45V19h7l14 19V19h7v26h-7L25 26v19' fill='%23f7f3e9'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./entry.mjs"></script>
 </head>
 <body>
   <a class="skip-link" href="#fitting-workspace">Skip to fitting book</a>
@@ -29,13 +29,14 @@
 
   <main>
     <div class="notice notice-warning" id="storage-warning" hidden role="status"></div>
-    <div class="notice practice-notice" id="practice-notice" hidden><span><strong data-i18n="practiceBook">Practice book.</strong> <span data-i18n="practiceNotice">These are sample records, not real customers.</span></span><button type="button" id="trial-button" data-i18n="tryTask">Timed fitting</button><button type="button" id="reset-practice" data-i18n="resetPractice">Reset samples</button><button type="button" id="clear-practice" data-i18n="startEmpty">Start an empty book</button></div>
+    <div class="notice practice-notice" id="practice-notice" hidden><span><strong data-i18n="practiceBook">Practice book.</strong> <span data-i18n="practiceNotice">These are sample records, not real customers.</span></span><a id="practice-check" href="./?check=demo">Check a sleeve</a><button type="button" id="trial-button" data-i18n="tryTask">Timed fitting</button><button type="button" id="reset-practice" data-i18n="resetPractice">Reset samples</button><button type="button" id="clear-practice" data-i18n="startEmpty">Start an empty book</button></div>
     <section class="intro" aria-labelledby="intro-title">
       <div class="intro-copy">
         <p class="eyebrow"><span class="tiny-cross" aria-hidden="true">✳</span><span data-i18n="eyebrow">MADE FOR THE MEASURING MOMENT</span></p>
         <h1 id="intro-title"><span data-i18n="headlineA">Keep your hands</span> <em data-i18n="headlineB">on the tape.</em></h1>
         <p class="intro-description" data-i18n="intro">Say the measurements. Check the fit. Save a work slip.<br>A little less writing between you and your craft.</p>
         <button class="sample-start" id="start-sample" type="button" data-i18n="sampleStart">Try a repeat fitting with sample data</button>
+        <a id="try-check" href="./?check=demo">Try a blind sleeve check</a>
       </div>
       <div class="intro-aside" aria-hidden="true">
         <svg class="tape-drawing" viewBox="0 0 230 105" fill="none"><path d="M19 68c22-34 42-49 67-39 15 6 10 35-9 39-16 3-30-13-25-29 8-27 37-30 60-19 24 12 31 45 55 47 17 2 25-6 37-19" stroke="#dbc68a" stroke-width="22" stroke-linecap="butt"/><path d="M19 68c22-34 42-49 67-39 15 6 10 35-9 39-16 3-30-13-25-29 8-27 37-30 60-19 24 12 31 45 55 47 17 2 25-6 37-19" stroke="#96845d" stroke-width="1" stroke-dasharray="2 12"/><path d="m27 58 9 6m2-22 8 7m4-18 7 8m10-12 3 9m13-7-3 9m12 4-9 1m7 13-9-5m-6 17-2-9m-15 5 4-9m-17-1 9-3m-8-14 10 2m-2-20 4 9m12-17 2 9m13-10-1 9m15-7-3 9m15-2-6 7m15 3-7 6m14 6-8 4m16 9-6 7m17 2-3 9m17-7 1 9m14-12 5 8m10-17 7 6" stroke="#604f33" stroke-width="1.5"/><circle cx="205" cy="47" r="3" stroke="#604f33" stroke-width="1.5"/></svg>
@@ -85,6 +86,7 @@
         <div id="fit-feedback" class="fit-feedback" role="status" aria-live="polite"><span class="feedback-symbol" aria-hidden="true">↳</span><div><p id="feedback-message" data-i18n="emptyPrompt">Say “new kurta for Meera” to begin.</p><ul id="clarification-list" hidden></ul></div></div>
         <div class="sheet-actions"><button id="undo-button" type="button" class="button button-outline undo-button" disabled><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h8a5 5 0 0 1 0 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n="undo">Undo</span></button><button id="review-button" type="button" class="button button-outline" disabled><span data-i18n="review">Read it back</span><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m3 7 4 0 4-3v12l-4-3H3V7Zm11-1c2 2 2 6 0 8" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button><button id="confirm-button" type="button" class="button button-green" disabled><span data-i18n="saveSlip">Save work slip</span></button><button id="edit-button" type="button" class="button button-green" hidden data-i18n="editFitting">Make an alteration</button></div>
         <div class="saved-actions" id="saved-actions" hidden>
+          <button class="button button-outline" type="button" id="tape-check">Check garment</button>
           <button class="button button-green" type="button" id="repeat-button" data-i18n="repeatFit">New kurta from this fit</button>
           <button class="button button-outline" type="button" id="slip-button" data-i18n="viewSlip">Work slip &amp; history</button>
         </div>

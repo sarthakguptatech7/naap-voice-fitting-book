@@ -160,6 +160,16 @@ export function validateBookState(raw) {
     state.draft = { ...record, orderId: draft.orderId, baseVersion: draft.baseVersion };
     checkOrigin(state.draft, orders);
   }
+  // Recover an unresolved measurement question, never an earlier approval
+  // or a proposed value that could count as the first of two readings.
+  if (raw.pendingCheck != null) {
+    const key=raw.pendingCheck?.key;
+    const fit=state.draft ?? orders.get(state.selectedOrderId);
+    if (FIELD_KEYS.has(key) && Number.isFinite(fit?.measurements?.[key])) {
+      state.pendingCheck={key,before:fit.measurements[key],proposed:null};
+      if(raw.pendingCheck.multiple===true)state.pendingCheck.multiple=true;
+    }
+  }
   return state;
 }
 

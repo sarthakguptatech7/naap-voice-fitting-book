@@ -11,8 +11,11 @@ const ALIASES = {
   length: ['length', 'lambai', 'lambaai', 'लंबाई', 'लम्बाई', 'लंबाइ', 'लेंथ'],
   chest: ['chest', 'seena', 'sina', 'सीना', 'छाती', 'चेस्ट'],
   waist: ['waist', 'kamar', 'कमर', 'वेस्ट'],
-  shoulder: ['shoulder', 'shoulders', 'kandha', 'kandhe', 'कंधा', 'कंधे', 'कन्धा', 'शोल्डर'],
-  sleeve: ['sleeve', 'sleeves', 'aasteen', 'asteen', 'baju', 'bazu', 'आस्तीन', 'आस्तिन', 'बाजू', 'बांह', 'स्लीव', 'स्लीव्स'],
+  shoulder: ['shoulder', 'shoulders', 'shoulder width', 'kandha', 'kandhe', 'कंधा', 'कंधे', 'कन्धा', 'कन्धे', 'शोल्डर'],
+  sleeve: ['sleeve', 'sleeves', 'sleeve length', 'sleeves length', 'aasteen', 'asteen', 'aastin', 'astin',
+    'baju', 'baaju', 'bazu', 'baazu', 'आस्तीन', 'आस्तिन', 'बाजू', 'बाज़ू', 'बांह', 'बाँह', 'स्लीव', 'स्लीव्स',
+    'आस्तीन की लंबाई', 'आस्तीन की लम्बाई', 'बाजू की लंबाई', 'बाजू की लम्बाई', 'स्लीव लेंथ',
+    'aasteen ki lambai', 'baju ki lambai', 'baaju ki lambai'],
   dueDate: ['due date', 'delivery date', 'due', 'delivery', 'डिलीवरी तारीख', 'डिलीवरी', 'तारीख'],
 };
 
@@ -91,7 +94,11 @@ function integerWords(text) {
 /** Strict number parsing: unknown or ambiguous material returns null. */
 export function parseNumber(input) {
   let text = normalize(input);
-  text = text.replace(/(?<=\d)½/g, ' 1/2').replace(/(?<=\d)¼/g, ' 1/4').replace(/(?<=\d)¾/g, ' 3/4');
+  text = text.replace(/¼/g, ' 1/4').replace(/½/g, ' 1/2').replace(/¾/g, ' 3/4')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/^(?:one|1)[ -]fourth$/u, 'quarter')
+    .replace(/^(?:एक |ek )?(?:पाव|पौआ|paav|pav)$/u, 'quarter')
+    .replace(/^(?:पौन|paun|तीन चौथाई|teen chauthai)$/u, 'three quarters');
   if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text);
   if (/^\.\d+$/.test(text)) return Number(text);
   if (/^\d+\s+(?:1\/[24]|3\/4)$/.test(text)) {
@@ -102,6 +109,12 @@ export function parseNumber(input) {
   const fractions = { 'half': .5, 'a half': .5, 'one half': .5, 'आधा': .5, 'आधी': .5, 'aadha': .5, 'adha': .5, 'aadhi': .5, 'quarter': .25, 'a quarter': .25, 'one quarter': .25, 'चौथाई': .25, 'chauthai': .25, 'three quarters': .75, 'three quarter': .75, 'पौना': .75, 'pauna': .75, '1/2': .5, '1/4': .25, '3/4': .75, '½': .5, '¼': .25, '¾': .75, 'डेढ़': 1.5, 'डेढ़': 1.5, 'dedh': 1.5, 'ढाई': 2.5, 'dhai': 2.5 };
   if (/^(?:एक|ek|1)\s+(?:चौथाई|chauthai|chauthayi|chauthaii|quarter)$/u.test(text)) return .25;
   if (Object.hasOwn(fractions, text)) return fractions[text];
+  const mixed = text.match(/^(.+?)\s+(?:and|और|aur)\s+(1\/4|1\/2|3\/4|one[ -]quarter|one[ -]fourth|one[ -]half|three[ -]quarters|एक चौथाई|तीन चौथाई|ek chauthai|teen chauthai)$/u);
+  if (mixed) {
+    const whole = integerWords(mixed[1]);
+    if (whole === null) return null;
+    return whole + (/^(?:1\/2|one[ -]half)$/u.test(mixed[2]) ? .5 : /^(?:3\/4|three|तीन|teen)/u.test(mixed[2]) ? .75 : .25);
+  }
   let match = text.match(/^(?:साढ़े|साढ़े|साढे|saadhe|sadhe|saade|sade)\s+(.+)$/u);
   if (match) { const base = integerWords(match[1]); return base === null ? null : base + .5; }
   match = text.match(/^(?:सवा|sawa|sava)\s+(.+)$/u);
@@ -110,15 +123,20 @@ export function parseNumber(input) {
   if (match) { const base = integerWords(match[1]); return base === null || base < 1 ? null : base - .25; }
   match = text.match(/^(.+?)\s+(?:and|और)\s+(?:a\s+)?(half|quarter|three quarters|आधा|आधी|चौथाई)$/u);
   if (match) { const base = integerWords(match[1]); const fraction = fractions[match[2]]; return base === null ? null : base + fraction; }
-  match = text.match(/^(.+?)\s+(?:point|decimal|दशमलव)\s+(.+)$/u);
+  match = text.match(/^(.+?)\s+(?:point|decimal|दशमलव|पॉइंट|पॉइण्ट)\s+(.+)$/u);
   if (match) {
     const whole = integerWords(match[1]);
     if (whole === null) return null;
     let decimal = match[2];
     if (!/^\d{1,2}$/.test(decimal)) {
-      const numeric = integerWords(decimal);
-      if (numeric === null || numeric < 0 || numeric > 99) return null;
-      decimal = String(numeric);
+      const digits = decimal.split(' ').map(integerWords);
+      if (digits.length === 2 && digits.every(n => n !== null && n >= 0 && n < 10)) {
+        decimal = digits.join('');
+      } else {
+        const numeric = integerWords(decimal);
+        if (numeric === null || numeric < 0 || numeric > 99) return null;
+        decimal = String(numeric);
+      }
     }
     return Number(`${whole}.${decimal}`);
   }
@@ -130,7 +148,7 @@ export function createInitialState() {
     schemaVersion: 1, orders: [], draft: null, selectedOrderId: null, undoStack: [],
     lastTranscript: '', message: 'Start a kurta job. Say “new kurta for Ravi”.',
     needsClarification: [], pendingConfirmation: false, pendingChoice: null, pendingField: null,
-    pendingAdjustment: null, audit: [], lastIntent: 'idle',
+    pendingAdjustment: null, pendingCheck: null, audit: [], lastIntent: 'idle',
   };
 }
 
@@ -272,7 +290,7 @@ function validCustomer(raw) {
 function parseHead(raw) {
   const text = trimClause(raw);
   if (!text) return {};
-  if (/^(?:please\s+)?(?:correct|change|update|set|make|बदलो|बदलें|सुधारो|ठीक करो)$/u.test(text)) return {};
+  if (/^(?:(?:can|could) you )?(?:please\s+)?(?:correct|change|update|set|make|बदलो|बदलें|सुधारो|ठीक करो)(?: the)?$/u.test(text)) return {};
   if (/^(?:(?:please )?(?:increase|add|lengthen)(?: the)?|बढ़ाओ|बढाओ|badhao)$/u.test(text)) return { delta: 1 };
   if (/^(?:(?:please )?(?:decrease|reduce|subtract|shorten)(?: the)?|घटाओ|ghatao)$/u.test(text)) return { delta: -1 };
   let match = text.match(/^(?:(?:start|create|make|add|शुरू करो)\s+)?(?:a\s+)?(?:new|naya|nayi|नया|नई|नयी)\s+(?:kurta(?:\s+order)?|order|job|कुर्ता|ऑर्डर|आर्डर)\s*(?:(?:for|customer|grahak|ग्राहक)\s+)?(.*)$/u);
@@ -302,13 +320,57 @@ function markers(text) {
   return [...text.matchAll(regex)].map(match => ({ key: lookup.get(match[1]), index: match.index, end: match.index + match[0].length }));
 }
 
+// A verification reads one actual tape value. It has no edit grammar, no
+// fallback to another field and no access to the expected number on the slip.
+export function parseInspection(input, fieldKey) {
+  const field = FIELDS.find(f => f.key === fieldKey);
+  if (!field) return { error: 'Select a measurement first.' };
+  const error = 'Say one final ' + field.key + ' measurement in inches.';
+  if ((typeof input !== 'string' && typeof input !== 'number') || String(input).length > 160) return { error };
+  let text = trimClause(normalize(input));
+  const found = markers(text);
+  if (found.length) {
+    const mark = found[0];
+    if (found.length !== 1 || mark.key !== fieldKey ||
+        !/^(?:(?:the )?(?:actual |measured )?)$/u.test(text.slice(0, mark.index))) return { error };
+    text = trimClause(text.slice(mark.end)).replace(/^(?:is|measures|का नाप|है|hai|ka naap)\s+/u, '');
+  }
+  text = text.replace(/\s+(?:है|hai)$/u, '')
+    .replace(/\s+(?:inches?|इंच)(?=\s+(?:and|और|aur)\s+)/u, '')
+    .replace(/(?:\s*(?:″|"|इंच)|(?:\s+|(?<=\d))(?:in|inch|inches))$/u, '').trim();
+  // No alternate values, sign, range or trailing instructions. Keep lexical
+  // hyphens in numbers such as twenty-two but never strip a numeric sign.
+  if (!text || /\.\d{3,}/u.test(text) || /[,:;!?]|(?<![a-z])-|-(?![a-z])|\.(?!\d)/u.test(text)) return { error };
+  const value = parseNumber(text);
+  if (!Number.isFinite(value) || value < 1 || value > 100 || !Number.isInteger(value * 4)) return { error };
+  return { value };
+}
+
+// These are review thresholds for changes to a known value. They are not
+// body-size limits. A legitimate large change can be restated and saved.
+function largeChange(before, proposed) {
+  if (!Number.isFinite(before)) return false;
+  const amount = Math.abs(proposed - before);
+  return amount > 4 || amount > before / 5;
+}
+
+function askCheck(state, check) {
+  state.pendingField = check.key;
+  state.pendingCheck = check;
+  const change = check.proposed === null ? 'That change is unclear.' :
+    'That would change ' + check.key + ' from ' + check.before + ' to ' + check.proposed + ' inches.';
+  const extra = check.multiple ? ' Repeat the other fields separately.' : '';
+  return refuse(state, change + ' Nothing changed. Say the final ' + check.key +
+    ' in inches or say “keep previous”.' + extra);
+}
+
 function removeMeasurementGrammar(raw) {
   let text = trimClause(raw);
   text = text.replace(/\b(?:of\s+)?(?:an|a)\s+inch(?:es)?\b/gu, ' ');
   text = text.replace(/\b(?:inches|inch)\b/gu, ' ').replace(/इंच/gu, ' ');
   text = text.replace(/(?:″|")$/u, '').trim();
   text = text.replace(/^(?:(?:is|at|equals|to|by|of|it|the|measurement|ko|ka|ki|hai|है|को|का|की|में|से|करो|करें|रखो|रखें|कर|रख|बनाओ)\s+)+/u, '');
-  text = text.replace(/(?:\s+(?:is|it|please|and|aur|और|kar|karo|karen|rakho|rakhen|hai|kardo|करो|करें|कर|रखो|रखें|है|कर दो|रख दो|चाहिए|हो))+$/u, '');
+  text = text.replace(/(?:\s+(?:is|it|please|and|aur|और|kar|karo|karen|rakho|rakhen|hai|kardo|kar do|rakh do|करो|करें|कर|रखो|रखें|है|कर दो|रख दो|चाहिए|हो))+$/u, '');
   return trimClause(text).replace(/\s+/g, ' ');
 }
 
@@ -588,6 +650,31 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   const commandWords = text.replace(/[,;:.!?]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text) return refuse(state, 'No words were received. Your job is unchanged.');
   if (raw.length > 2000) return refuse(state, 'That command is too long. Please give one short instruction.');
+  let restated = null;
+  if (state.pendingCheck) {
+    const check = state.pendingCheck;
+    if (/^(?:keep previous|keep original|keep it|cancel|cancel change|पहले जैसा रखो|पुराना रखो|रहने दो|rehne do)$/u.test(commandWords)) {
+      state.pendingCheck = null;
+      state.pendingConfirmation = false;
+      state.message = 'Kept the previous ' + check.key + ' at ' + check.before + ' inches. Review before saving.';
+      state.lastIntent = 'unchanged';
+      return state;
+    }
+    if (/^(?:discard draft|cancel draft|draft hatao|ड्राफ्ट हटाओ|ड्राफ्ट रद्द करो|undo|undo last|undo last change|go back|वापस|पिछला बदलाव हटाओ|पिछला बदलाव वापस(?: करो)?|pichh?la badlav wapas(?: karo)?|wapas)$/u.test(commandWords)
+        || (!state.draft && /^(?:show|find|open|edit|repeat|new|नया|दिखाओ|खोलो|सुधारो)\s/u.test(text))) {
+      state.pendingCheck = null;
+    } else {
+      const answer = parseInspection(text, check.key);
+      const current = (state.draft ?? selected(state))?.measurements?.[check.key];
+      if (answer.error || check.before !== current) return askCheck(state, check);
+      if (largeChange(current, answer.value) && answer.value !== check.proposed) {
+        return askCheck(state, { ...check, proposed: answer.value });
+      }
+      state.pendingCheck = null;
+      restated = check;
+      text = check.key + ' ' + answer.value;
+    }
+  }
   const note = raw.match(/^(?:note|notes|नोट)\s+([\s\S]+)$/iu);
   if (!note && /(?:\b(?:cm|centimetres?|centimeters?|centimetre|feet|foot|millimetres?|mm)\b|सेंटीमीटर|सेंटीमेटर|सेमी|फुट|फ़ुट)/u.test(text)) return refuse(state, 'Naap currently records inches only. Please convert and say the measurement explicitly in inches; nothing was changed.');
 
@@ -710,6 +797,21 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   const lastChange = state.lastIntent === 'draft' && state.draft ? state.audit.at(-1)?.detail?.change : null;
   let replacement = null;
   let found = markers(text);
+  // “Actually, sleeve a quarter shorter” and its Hindi equivalent must use
+  // the original sleeve, even when the recognizer splits the two phrases.
+  if (lastChange && found.length === 1 && found[0].key === lastChange.key &&
+      /^(?:actually|no|i mean|नहीं|नहि|nahi|nahin|मतलब)$/u.test(trimClause(text.slice(0, found[0].index)))) {
+    const revised = parseSingleMeasurement(trimClause(text.slice(found[0].end)).replace(correctionFiller, ''),
+      lastChange.before, undefined, lastChange.direction);
+    if (revised.error) {
+      state.pendingField = lastChange.key;
+      state.pendingCheck = { key: lastChange.key, before: state.draft.measurements[lastChange.key], proposed: null };
+      return refuse(state, revised.error + ' Say the final ' + lastChange.key + ' in inches.');
+    }
+    replacement = { ...lastChange, direction: revised.direction };
+    text = lastChange.key + ' ' + revised.value;
+    found = markers(text);
+  }
   if (pendingAdjustment && found.length === 1 && found[0].index === 0 && found[0].end === text.length && found[0].key !== 'dueDate') {
     text += ` ${pendingAdjustment}`;
   } else if (!found.length && (state.draft || selected(state))) {
@@ -751,6 +853,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   const updates = [];
   const seen = new Set();
   let changeDetail;
+  let check;
   for (let i = 0; i < found.length; i += 1) {
     const marker = found[i];
     const clause = text.slice(marker.end, found[i + 1]?.index ?? text.length);
@@ -764,10 +867,19 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
       const before = candidate.measurements[marker.key];
       const parsed = parseMeasurement(clause, before, head.delta);
       if (parsed.error) {
-        if (found.length === 1 && !head.newOrder) state.pendingField = marker.key;
+        if (found.length === 1 && !head.newOrder) {
+          state.pendingField = marker.key;
+          if (Number.isFinite(before)) {
+            state.pendingCheck = { key: marker.key, before, proposed: null };
+          }
+        }
         const label = FIELDS.find(field => field.key === marker.key).label;
         problems.push(`${label}: ${parsed.error}${state.pendingField ? ` Say the final ${marker.key} in inches.` : ''}`);
       } else {
+        if (!check && !restated && largeChange(before, parsed.value)) {
+          check = { key: marker.key, before, proposed: parsed.value };
+          if (found.length > 1) check.multiple = true;
+        }
         candidate.measurements[marker.key] = parsed.value;
         updates.push(marker.key);
         if (found.length === 1 && !head.newOrder && head.customer === undefined) {
@@ -777,6 +889,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     }
   }
   if (problems.length) return refuse(state, problems);
+  if (check) return askCheck(state, check);
   if (!head.newOrder && JSON.stringify(candidate) === JSON.stringify(state.draft)) {
     state.message = 'Those values already match the draft. Say “read back” to review them.';
     state.lastIntent = 'unchanged';
@@ -789,7 +902,8 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   const missing = missingFields(candidate);
   const change = updates.length ? `${updates.map(field => field === 'due date' ? `Due ${candidate.dueDate || 'not set'}` : `${field} ${prettyNumber(candidate.measurements[field])}`).join(' · ')}.` : '';
   state.message = `${head.newOrder ? `New kurta draft${candidate.customer ? ` for ${candidate.customer}` : ''}.` : `Draft updated${candidate.orderId ? ` for version ${candidate.baseVersion + 1}` : ''}.`} ${change} ${missing.length ? `Still needed: ${missing.join(', ')}.` : 'Say “read back”, then “confirm” to save.'}`.replace(/\s+/g, ' ').trim();
-  log(state, 'draft', { fields: updates, newOrder: !!head.newOrder, ...(changeDetail ? { change: changeDetail } : {}) }, context);
+  log(state, 'draft', { fields: updates, newOrder: !!head.newOrder, ...(changeDetail ? { change: changeDetail } : {}),
+    ...(restated ? { restated: restated.key } : {}) }, context);
   return state;
 }
 

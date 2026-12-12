@@ -1,9 +1,11 @@
+import { checkPanel } from './pass.mjs';
+import { seedPracticeBook } from './check.mjs';
 import { beginTrial, trackTrial } from './trial.mjs';
 import { strings } from './labels.mjs';
 import { speechTurns, explicitRepeat } from './speech.mjs';
 import { parseBackup, parseStoredBook, assertCanRestore, MAX_BACKUP_BYTES } from './backup.mjs';
 import { referenceFit, differences, describeFit, basisName, shareText, displayNumber } from './slip.mjs';
-import { FIELDS, createInitialState, processCommand, seedDemoState } from './core.mjs';
+import { FIELDS, createInitialState, processCommand } from './core.mjs';
 
 const practiceRoute = new URLSearchParams(location.search).get('practice') === '1';
 const STORAGE_KEY = practiceRoute ? 'naap.practice.v1' : 'naap.fitting-book.v1';
@@ -101,7 +103,7 @@ function loadBook() {
       preferences = { ...preferences, ...saved.preferences };
       practiceBook = saved.practiceBook;
       latestSource = '';
-      if (state.draft) customFeedback = 'recoveredDraft';
+      if (state.draft && !state.pendingCheck) customFeedback = 'recoveredDraft';
     } catch {
       persistentStorage = false;
       storageProblem = 'corruptWarning';
@@ -230,9 +232,15 @@ function localizedProblem(problem) {
   return translated;
 }
 function feedbackMessage() {
-  if (customFeedback) return strings.en[customFeedback] ? t(customFeedback) : customFeedback;
+  if (customFeedback && !(state.pendingCheck && customFeedback==='recoveredDraft')) return strings.en[customFeedback] ? t(customFeedback) : customFeedback;
   if (!persistentStorage && state.lastIntent === 'confirm') return preferences.language === 'hi' ? 'नाप की पुष्टि हुई, लेकिन ब्राउज़र उसे सेव नहीं कर पाया। जाने से पहले बैकअप डाउनलोड करें।' : 'Fitting confirmed, but the browser could not save it. Download a backup before leaving.';
   if (crossTabConflict) return t('crossTab');
+  if (state.pendingCheck) {
+    const c=state.pendingCheck;
+    const f=fieldLabel(FIELDS.find(field=>field.key===c.key));
+    const proposed=c.proposed!=null?words('That would change '+f+' from '+c.before+' to '+c.proposed+' inches. ', f+' '+c.before+' से '+c.proposed+' इंच हो जाएगा। '):'';
+    return proposed+words('Nothing changed. Restate the final '+f.toLowerCase()+' in inches, or say “keep previous”.','नाप नहीं बदला। '+f+' का पूरा नाप इंच में बोलें या कहें “पहले जैसा रखो”।')+(c.multiple?words(' Repeat the other values separately.',' बाकी नाप अलग बोलें।'):'');
+  }
   if (state.pendingChoice) {
     const choices=state.pendingChoice.orderIds.map(id=>state.orders.find(o=>o.id===id)).filter(Boolean);
     return t('askChoice')+' '+choices.map(o=>[o.id,o.customer,fieldLabel(FIELDS[4])+' '+o.measurements.sleeve,o.dueDate && dateLabel(o.dueDate)].filter(Boolean).join(' ')).join(', ');
@@ -321,7 +329,7 @@ function render() {
   $('undo-button').disabled = !state.undoStack?.length;
   $('review-button').disabled = !item;
   $('confirm-button').hidden = isSaved;
-  $('confirm-button').disabled = !draft || crossTabConflict;
+  $('confirm-button').disabled = Boolean(state.pendingCheck) || !draft || crossTabConflict;
   $('confirm-button').firstElementChild.textContent = t(state.pendingConfirmation ? 'confirm':'saveSlip');
   $('edit-button').hidden = !isSaved;
   $('save-hint').textContent = t(state.pendingConfirmation ? 'reviewHint' : isSaved ? 'savedHint':'saveHint');
@@ -390,6 +398,10 @@ function runCommand(text,source='text',{speak=false}={}) {
   customFeedback='';
   if (/^(stop listening|stop voice|stop session|माइक बंद|सुनना बंद|बस|रुको)[.,!?।]*$/i.test(command)) {
     stopVoice();
+    return true;
+  }
+  if (/^(?:check garment|check this garment|check kurta|check this kurta|tape check|कुर्ता जाँचें|कुर्ता जांचो|कुर्ता जाँचो|नाप मिलाओ)[.!?।]*$/iu.test(command) && !state.draft && currentOrder() && !state.pendingCheck) {
+    showTape(currentOrder());
     return true;
   }
   const before = copy(currentItem()?.measurements || {});
@@ -589,6 +601,16 @@ function requestNewFitting() {
   if(state.draft) openDialog(t('newConfirmTitle'),t('newConfirmText'),{actions:[{label:t('keepDraft'),action:closeDialog},{label:t('discardAndNew'),primary:true,action:begin}]});
   else begin();
 }
+function showTape(order) {
+  if(!order||!currentSlip(order))return;
+  const title=words('Check the finished kurta','तैयार कुर्ता जाँचें');
+  try {
+    const body=checkPanel({order,orders:state.orders,practice:practiceBook,hi:preferences.language==='hi',el:element,current:()=>currentSlip(order)});
+    openDialog(title,body,{eyebrow:'NAAP  /  '+order.id+' v'+order.version,actions:[{label:t('close'),action:closeDialog}]});
+  } catch {
+    openDialog(title,t('staleSlip'),{actions:[{label:t('close'),action:closeDialog}]});
+  }
+}
 function openOrderDialog(id) {
   const order=state.orders.find(o=>o.id===id);
   if(!order) return;
@@ -609,6 +631,7 @@ function openOrderDialog(id) {
   }
   if(order.version>1 && order.copiedFrom) body.append(element('p',{text:t('source')+' '+order.copiedFrom.orderId+' v'+order.copiedFrom.version}));
   body.append(table);
+  body.append(element('button',{class:'button button-outline',type:'button',text:words('Check garment','कुर्ता जाँचें'),onclick:()=>showTape(order)}));
   if(order.notes) body.append(element('p',{class:'slip-note',text:order.notes}));
   body.append(element('h3',{class:'history-heading',text:t('history')}));
   const versions=Array.isArray(order.versions)?[...order.versions].reverse():[];
@@ -651,7 +674,7 @@ function downloadBackup() {
 function seedPractice(){
   trial=null;
   stopVoice();
-  state=seedDemoState(new Date());
+  state=seedPracticeBook(new Date());
   state.selectedOrderId='N001';
   practiceBook=true;latestSource='fictional-demo';lastChanges={};customFeedback='demoPrompt';
   $('search').value='';
@@ -735,6 +758,7 @@ $('backup-file').addEventListener('change',event=>previewBackup(event.target.fil
 $('search').addEventListener('input',renderOrders);
 $('start-sample').addEventListener('click',loadPractice);
 $('trial-button').addEventListener('click',setupTrial);
+$('tape-check').addEventListener('click',()=>showTape(currentOrder()));
 $('reset-practice').addEventListener('click',clearPractice);
 $('help-commands').addEventListener('click',showGuide);
 $('basis').addEventListener('change',event=>runCommand('basis '+event.target.value,'controls'));
@@ -754,11 +778,12 @@ $('details-dialog').addEventListener('click',event=>{if(event.target===$('detail
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&sessionWanted){stopVoice();showToast(t('sessionPaused'));}});
 window.addEventListener('pagehide',()=>stopVoice());
 window.addEventListener('storage',event=>{
-  if((event.key===null || event.key===STORAGE_KEY) && localStorage.getItem(STORAGE_KEY)!==savedRaw){crossTabConflict=true;stopVoice();renderStorage();render();}
+  if((event.key===null || event.key===STORAGE_KEY) && localStorage.getItem(STORAGE_KEY)!==savedRaw){crossTabConflict=true;stopVoice();if($('details-dialog').open)closeDialog();renderStorage();render();}
 });
 window.addEventListener('offline',()=>showToast(t('offline')));
 if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost' || location.hostname==='127.0.0.1')) {
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+  const register=()=>navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  if(document.readyState==='complete') register(); else window.addEventListener('load',register);
 }
 
 function words(en,hi) { return preferences.language==='hi' ? hi : en; }
@@ -803,6 +828,13 @@ function renderFitting(item, draft, order) {
     }
   }
   $('start-sample').hidden=practiceBook;
+  $('tape-check').textContent=words('Check garment','कुर्ता जाँचें');
+  $('try-check').hidden=practiceBook || Boolean(item);
+  for (const id of ['try-check','practice-check']) {
+    $(id).href='./?check=demo&lang='+preferences.language;
+    $(id).textContent=words('Try a blind sleeve check','बिना नाप देखे आस्तीन जाँचें');
+  }
+
   $('reset-practice').hidden=!practiceRoute;
   $('trial-button').hidden=!practiceRoute || Boolean(trial && !trial.result);
   $('clear-practice').textContent=practiceRoute?t('startEmpty'):words('Clear practice book','अभ्यास बही खाली करें');
@@ -815,6 +847,7 @@ function renderCoach() {
   const item=currentItem(), d=state.draft;
   const prompt=(example,hint)=>{ $('coach-text').textContent='“'+example+'”'; $('coach-note').textContent=hint; };
   const pick=(en,hi)=>preferences.speechLanguage==='hi-IN'?hi:en;
+  if (state.pendingCheck) return prompt(pick('Keep previous','पहले जैसा रखो'),words('Or say the final measurement in inches.','या पूरा नाप इंच में बोलें।'));
   if (state.pendingChoice) return prompt(pick('First one','पहला वाला'),words('Example only. Check the slip number and choose the correct one.','यह एक उदाहरण है। पर्ची का सही नंबर जाँचकर चुनें।'));
   if (state.pendingAdjustment) return prompt(pick('Sleeve','आस्तीन'),words('Name the measurement to adjust.','बदलने वाले नाप का नाम बोलें।'));
   if (state.pendingField) {
