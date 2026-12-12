@@ -12,7 +12,7 @@ const ALIASES = {
   chest: ['chest', 'seena', 'sina', 'सीना', 'छाती', 'चेस्ट'],
   waist: ['waist', 'kamar', 'कमर', 'वेस्ट'],
   shoulder: ['shoulder', 'shoulders', 'kandha', 'kandhe', 'कंधा', 'कंधे', 'कन्धा', 'शोल्डर'],
-  sleeve: ['sleeve', 'sleeves', 'aasteen', 'asteen', 'baju', 'bazu', 'आस्तीन', 'आस्तिन', 'बाजू', 'बांह'],
+  sleeve: ['sleeve', 'sleeves', 'aasteen', 'asteen', 'baju', 'bazu', 'आस्तीन', 'आस्तिन', 'बाजू', 'बांह', 'स्लीव', 'स्लीव्स'],
   dueDate: ['due date', 'delivery date', 'due', 'delivery', 'डिलीवरी तारीख', 'डिलीवरी', 'तारीख'],
 };
 
@@ -94,12 +94,13 @@ export function parseNumber(input) {
   text = text.replace(/(?<=\d)½/g, ' 1/2').replace(/(?<=\d)¼/g, ' 1/4').replace(/(?<=\d)¾/g, ' 3/4');
   if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text);
   if (/^\.\d+$/.test(text)) return Number(text);
-  if (/^\d+\s+[13]\/[24]$/.test(text)) {
+  if (/^\d+\s+(?:1\/[24]|3\/4)$/.test(text)) {
     const [whole, fraction] = text.split(/\s+/);
     const [n, d] = fraction.split('/').map(Number);
     return Number(whole) + n / d;
   }
   const fractions = { 'half': .5, 'a half': .5, 'one half': .5, 'आधा': .5, 'आधी': .5, 'aadha': .5, 'adha': .5, 'aadhi': .5, 'quarter': .25, 'a quarter': .25, 'one quarter': .25, 'चौथाई': .25, 'chauthai': .25, 'three quarters': .75, 'three quarter': .75, 'पौना': .75, 'pauna': .75, '1/2': .5, '1/4': .25, '3/4': .75, '½': .5, '¼': .25, '¾': .75, 'डेढ़': 1.5, 'डेढ़': 1.5, 'dedh': 1.5, 'ढाई': 2.5, 'dhai': 2.5 };
+  if (/^(?:एक|ek|1)\s+(?:चौथाई|chauthai|chauthayi|chauthaii|quarter)$/u.test(text)) return .25;
   if (Object.hasOwn(fractions, text)) return fractions[text];
   let match = text.match(/^(?:साढ़े|साढ़े|साढे|saadhe|sadhe|saade|sade)\s+(.+)$/u);
   if (match) { const base = integerWords(match[1]); return base === null ? null : base + .5; }
@@ -128,12 +129,13 @@ export function createInitialState() {
   return {
     schemaVersion: 1, orders: [], draft: null, selectedOrderId: null, undoStack: [],
     lastTranscript: '', message: 'Start a kurta job. Say “new kurta for Ravi”.',
-    needsClarification: [], pendingConfirmation: false, audit: [], lastIntent: 'idle',
+    needsClarification: [], pendingConfirmation: false, pendingChoice: null, pendingField: null,
+    pendingAdjustment: null, audit: [], lastIntent: 'idle',
   };
 }
 
 function blankDraft() {
-  return { orderId: null, customer: '', garment: 'kurta', dueDate: '', measurements: {}, notes: '', baseVersion: 0 };
+  return { orderId: null, customer: '', garment: 'kurta', basis: 'unspecified', dueDate: '', measurements: {}, notes: '', baseVersion: 0 };
 }
 
 function nowDate(now) {
@@ -197,7 +199,9 @@ function parseDate(raw, now) {
 }
 
 function snapshot(state) {
-  return clone({ orders: state.orders, draft: state.draft, selectedOrderId: state.selectedOrderId, pendingConfirmation: state.pendingConfirmation });
+  // Confirmed orders are never undoable. Keeping just the working copy also
+  // avoids serializing the whole customer book for each of the last 20 edits.
+  return clone({ draft: state.draft, selectedOrderId: state.selectedOrderId });
 }
 
 function remember(state) {
@@ -222,7 +226,18 @@ function selected(state) {
 }
 
 function draftFromOrder(order) {
-  return { orderId: order.id, customer: order.customer, garment: order.garment, dueDate: order.dueDate, measurements: clone(order.measurements), notes: order.notes, baseVersion: order.version };
+  return { orderId: order.id, customer: order.customer, garment: order.garment, basis: order.basis ?? 'unspecified',
+    dueDate: order.dueDate, measurements: clone(order.measurements), notes: order.notes, baseVersion: order.version,
+    ...(order.copiedFrom ? { copiedFrom: clone(order.copiedFrom) } : {}) };
+}
+
+const basisNames = { body: 'Body measurements', finished: 'Finished garment measurements', unspecified: 'Measurement basis unspecified' };
+
+function parseBasis(text) {
+  if (/^(?:basis body|body(?: measurements?)?|body ka naap|sharir ka naap|badan ka naap|(?:शरीर|बदन|बॉडी) (?:का नाप|के नाप|का माप))$/u.test(text)) return 'body';
+  if (/^(?:basis finished|finished garment(?: measurements?)?|finished measurements?|garment measurements?|taiyar (?:kapde|kurte) ka naap|तैयार (?:कपड़े|कपडे|कुर्ते|कपड़ों) (?:का नाप|के नाप|का माप))$/u.test(text)) return 'finished';
+  if (/^(?:basis unspecified|clear basis|नाप का आधार हटाओ)$/u.test(text)) return 'unspecified';
+  return null;
 }
 
 function missingFields(draft) {
@@ -241,7 +256,10 @@ export function readback(state) {
   const item = state.draft ?? selected(state);
   if (!item) return 'No job is selected. Say “new kurta for Ravi”.';
   const measurements = FIELDS.map(f => `${f.label} ${prettyNumber(item.measurements[f.key])}`).join(', ');
-  return `${item.customer || 'Customer not set'}, kurta. ${measurements}. All measurements in inches.${item.dueDate ? ` Due ${item.dueDate}.` : ' Due date not set.'}${item.notes ? ` Note: ${item.notes}.` : ''}`;
+  const target = !state.draft ? `Order ${item.id}, version ${item.version}.`
+    : item.orderId ? `Alteration to ${item.orderId}, version ${item.baseVersion + 1}.`
+    : item.copiedFrom ? `New order using ${item.copiedFrom.orderId}, version ${item.copiedFrom.version}.` : 'New order.';
+  return `${target} ${item.customer || 'Customer not set'}, kurta. ${basisNames[item.basis] || basisNames.unspecified}. ${measurements}. All measurements in inches.${item.dueDate ? ` Due ${item.dueDate}.` : ' Due date not set.'}${item.notes ? ` Note: ${item.notes}` : ''}`;
 }
 
 function validCustomer(raw) {
@@ -255,8 +273,8 @@ function parseHead(raw) {
   const text = trimClause(raw);
   if (!text) return {};
   if (/^(?:please\s+)?(?:correct|change|update|set|make|बदलो|बदलें|सुधारो|ठीक करो)$/u.test(text)) return {};
-  if (/^(?:increase|add|lengthen|बढ़ाओ|बढाओ|badhao)$/u.test(text)) return { delta: 1 };
-  if (/^(?:decrease|reduce|subtract|shorten|घटाओ|ghatao)$/u.test(text)) return { delta: -1 };
+  if (/^(?:(?:please )?(?:increase|add|lengthen)(?: the)?|बढ़ाओ|बढाओ|badhao)$/u.test(text)) return { delta: 1 };
+  if (/^(?:(?:please )?(?:decrease|reduce|subtract|shorten)(?: the)?|घटाओ|ghatao)$/u.test(text)) return { delta: -1 };
   let match = text.match(/^(?:(?:start|create|make|add|शुरू करो)\s+)?(?:a\s+)?(?:new|naya|nayi|नया|नई|नयी)\s+(?:kurta(?:\s+order)?|order|job|कुर्ता|ऑर्डर|आर्डर)\s*(?:(?:for|customer|grahak|ग्राहक)\s+)?(.*)$/u);
   if (match) {
     const name = trimClause(match[1]);
@@ -286,45 +304,75 @@ function markers(text) {
 
 function removeMeasurementGrammar(raw) {
   let text = trimClause(raw);
-  text = text.replace(/\b(?:an|a)\s+inch(?:es)?\b/gu, ' ');
+  text = text.replace(/\b(?:of\s+)?(?:an|a)\s+inch(?:es)?\b/gu, ' ');
   text = text.replace(/\b(?:inches|inch)\b/gu, ' ').replace(/इंच/gu, ' ');
+  text = text.replace(/(?:″|")$/u, '').trim();
   text = text.replace(/^(?:(?:is|at|equals|to|by|of|it|the|measurement|ko|ka|ki|hai|है|को|का|की|में|से|करो|करें|रखो|रखें|कर|रख|बनाओ)\s+)+/u, '');
   text = text.replace(/(?:\s+(?:is|it|please|and|aur|और|kar|karo|karen|rakho|rakhen|hai|kardo|करो|करें|कर|रखो|रखें|है|कर दो|रख दो|चाहिए|हो))+$/u, '');
   return trimClause(text).replace(/\s+/g, ' ');
 }
 
+const correctionCue = /^(.*?)[\s,]+(?:nahi|nahin|नहीं|नहि|no|actually|i mean|मतलब|बल्कि)[,\s]+(.+)$/u;
+const correctionFiller = /^(?:(?:but|instead|actually|only|just|sirf|bas|बल्कि|सिर्फ़|सिर्फ|केवल|बस|मतलब)[,\s]+)+/u;
+
+// A mid-utterance correction replaces the first proposal. Both proposals
+// refer to the same original value, never to an intermediate changed draft.
 function parseMeasurement(raw, previous, globalDelta) {
+  const text = trimClause(raw);
+  const correction = text.match(correctionCue);
+  if (!correction) return parseSingleMeasurement(text, previous, globalDelta);
+  const first = parseSingleMeasurement(correction[1], previous, globalDelta);
+  if (first.error) return first;
+  const replacement = trimClause(correction[2]).replace(correctionFiller, '');
+  if (correctionCue.test(replacement)) return { error: 'Please repeat the field and its final value once.' };
+  return parseSingleMeasurement(replacement, previous, undefined, first.direction);
+}
+
+function parseSingleMeasurement(raw, previous, globalDelta, correctedDirection = 0) {
   let text = trimClause(raw);
   if (/(?:\b(?:or|maybe|perhaps|about|around|approximately|approx)\b|(?:^|\s)(?:या|लगभग|शायद)(?:\s|$))/u.test(text)) return { error: 'The measurement is uncertain. Please give one exact value.' };
   if (/[<>]|\d\s*[-–]\s*\d/u.test(text)) return { error: 'Please give one exact measurement, not a range.' };
-  // Hindi / Hinglish self-correction: the value following “nahi” replaces the rejected value.
-  const corrected = text.match(/^(.+?)\s+(?:nahi|nahin|नहीं|नहि|no)\s*[, ]\s*(.+)$/u);
-  if (corrected) {
-    const discarded = parseNumber(removeMeasurementGrammar(corrected[1]));
-    if (discarded === null) return { error: 'I could not identify the rejected measurement. Say the field and its final value.' };
-    text = corrected[2].replace(/^(?:but|instead|बल्कि)\s+/u, '');
-  } else if (/\b(?:not|nahi|nahin|no)\b|नहीं|नहि/u.test(text)) {
+  if (/\b(?:not|nahi|nahin|no)\b|नहीं|नहि/u.test(text)) {
     return { error: 'That correction is ambiguous. Please say the field and its final value, for example “chest 38.5”.' };
   }
+  // Common ASR forms of "shorter" and "longer", including loan words.
+  text = text.replace(/(?:^|\s)(?:छोटी|छोटा|छोटे|chhoti|chhota|choti|chota|शॉर्टर)(?=\s|$)/gu, ' shorter ')
+    .replace(/(?:^|\s)(?:लंबी|लम्बी|लंबा|लम्बा|lambi|lamba|लॉन्गर)(?=\s|$)/gu, ' longer ').trim();
   const plus = /(?:\b(?:increase|add|plus|more|lengthen|longer|badhao|badhaao|zyada|jyada)\b|बढ़ाओ|बढाओ|बढ़ा दो|बढा दो|बढ़ाएं|बढ़ाएँ|जोड़ो|ज्यादा(?: करो)?|ज़्यादा(?: करो)?)/u.test(text);
   const minus = /(?:\b(?:decrease|reduce|subtract|minus|less|shorten|shorter|ghatao|kam(?: karo)?)\b|घटाओ|घटा दो|कम(?: करो| करें)?)/u.test(text);
   if ((plus && minus) || (globalDelta === 1 && minus) || (globalDelta === -1 && plus)) return { error: 'Increase and decrease were both mentioned. Please state one direction.' };
-  const delta = plus ? 1 : minus ? -1 : globalDelta ?? 0;
+  let delta = plus ? 1 : minus ? -1 : globalDelta ?? 0;
+  const explicitSet = /^(?:set(?: it)? to|make it|to|रखो|कर दो)\s+/u.test(text);
+  // Preserve the difference between a target ("increase to 40") and a
+  // change ("increase by 2") before removing grammar words and directions.
+  const target = explicitSet || /\bto\b|(?:^|\s)(?:तक|पर|पे|तक का|रखो|रखें)(?:\s|$)/u.test(text);
+  if (target && delta) return { error: 'Say either the final value or the amount to change, not both.' };
+  if (!delta && !correctedDirection && /\bby\b/u.test(text)) {
+    return { error: 'Does this measurement go up or down? Say the direction or its final value.' };
+  }
+  if (explicitSet) text = text.replace(/^(?:set(?: it)? to|make it|to|रखो|कर दो)\s+/u, '');
   text = text.replace(/\b(?:increase|add|plus|more|lengthen|longer|badhao|badhaao|zyada|jyada|decrease|reduce|subtract|minus|less|shorten|shorter|ghatao|kam(?: karo)?)\b/gu, ' ')
     .replace(/बढ़ाओ|बढाओ|बढ़ा दो|बढा दो|बढ़ाएं|बढ़ाएँ|जोड़ो|ज्यादा(?: करो)?|ज़्यादा(?: करो)?|घटाओ|घटा दो|कम(?: करो| करें)?/gu, ' ');
+  if (delta && /^(?:by\s+)?(?:an|a)\s+inch$/u.test(text.trim())) text = '1';
   const value = parseNumber(removeMeasurementGrammar(text));
   if (value === null || !Number.isFinite(value)) return { error: `I could not read “${trimClause(raw)}” as one measurement. Nothing was changed.` };
   if (value < 0 || !Number.isInteger(value * 4)) return { error: 'Use whole, half or quarter inches, for example 22, 22.5 or 22.25.' };
-  if (delta && !Number.isFinite(previous)) return { error: 'A relative change needs an existing measurement. Set its full value first.' };
+  if (!delta && correctedDirection && !explicitSet) {
+    if (value >= 1) return { error: 'Did you mean a new length or a change? Say the final value or repeat the direction.' };
+    delta = correctedDirection;
+  }
+  if (delta && value === 0) return { error: 'Please give a positive amount to increase or decrease.' };
+  if (delta && !Number.isFinite(previous)) return { direction: delta, error: 'A relative change needs an existing measurement. Set its full value first.' };
   const result = delta ? previous + delta * value : value;
   if (result < 1 || result > 100) return { error: 'This prototype accepts measurements from 1 to 100 inches. Please check the value and unit.' };
-  return { value: result, delta: !!delta };
+  return { value: result, direction: delta };
 }
 
 function review(state) {
   const missing = missingFields(state.draft);
   if (missing.length) {
     state.pendingConfirmation = false;
+    if (missing.length === 1 && FIELDS.some(f => f.key === missing[0])) state.pendingField = missing[0];
     return refuse(state, [`Before saving, add: ${missing.join(', ')}.`]);
   }
   state.pendingConfirmation = true;
@@ -344,7 +392,17 @@ function commit(state, context) {
     state.pendingConfirmation = false;
     return refuse(state, 'This job changed after the draft was opened. Reopen the current job before correcting it.');
   }
+  if (draft.copiedFrom) {
+    const origin = draft.copiedFrom;
+    const source = state.orders.find(order => order.id === origin.orderId && order.id !== draft.orderId);
+    const fit = source?.versions?.find(entry => entry.version === origin.version);
+    if (!fit || !FIELDS.every(f => Number.isFinite(fit.measurements?.[f.key])
+      && fit.measurements[f.key] === origin.measurements?.[f.key])) {
+      return refuse(state, 'The original confirmed fit could not be verified. Choose the source order again.');
+    }
+  }
   const unchanged = original && original.customer === draft.customer && original.garment === draft.garment
+    && (original.basis ?? 'unspecified') === (draft.basis ?? 'unspecified')
     && original.dueDate === draft.dueDate && original.notes === draft.notes
     && FIELDS.every(field => original.measurements[field.key] === draft.measurements[field.key]);
   if (unchanged) {
@@ -356,8 +414,11 @@ function commit(state, context) {
     state.lastIntent = 'unchanged';
     return state;
   }
-  const identical = state.orders.find(order => order.id !== draft.orderId && order.status === 'open'
+  // An explicit repeat request is a deliberate second garment. It may have
+  // exactly the same measurements as an open job, even for the same person.
+  const identical = !draft.copiedFrom && state.orders.find(order => order.id !== draft.orderId && order.status === 'open'
     && normalize(order.customer) === normalize(draft.customer) && order.garment === draft.garment
+    && (order.basis ?? 'unspecified') === (draft.basis ?? 'unspecified')
     && order.dueDate === draft.dueDate && order.notes === draft.notes
     && FIELDS.every(f => order.measurements[f.key] === draft.measurements[f.key]));
   if (identical) {
@@ -368,7 +429,8 @@ function commit(state, context) {
   const largest = state.orders.reduce((max, order) => Math.max(max, Number(order.id.replace(/^N/u, '')) || 0), 0);
   const id = original?.id ?? `N${String(largest + 1).padStart(3, '0')}`;
   const version = (original?.version ?? 0) + 1;
-  const record = { customer: draft.customer, garment: 'kurta', dueDate: draft.dueDate, measurements: clone(draft.measurements), notes: draft.notes };
+  const record = { customer: draft.customer, garment: 'kurta', basis: draft.basis ?? 'unspecified', dueDate: draft.dueDate,
+    measurements: clone(draft.measurements), notes: draft.notes, ...(draft.copiedFrom ? { copiedFrom: clone(draft.copiedFrom) } : {}) };
   const versionRecord = { ...clone(record), version, confirmedAt: time, source: context.source };
   const order = { ...record, id, status: original?.status ?? 'open', version, versions: [...(original?.versions ?? []), versionRecord], createdAt: original?.createdAt ?? time, updatedAt: time };
   state.orders = original ? state.orders.map(existing => existing.id === id ? order : existing) : [...state.orders, order];
@@ -382,53 +444,176 @@ function commit(state, context) {
   return state;
 }
 
-function findOrder(state, query) {
-  let name = trimClause(query).replace(/^(?:order|job|ऑर्डर|आर्डर|काम)\s+/u, '').replace(/^(?:number|नंबर)\s+/u, '');
-  name = name.replace(/\s+(?:ka|ki|के|का|की)\s+(?:kurta|order|job|कुर्ता|ऑर्डर)$/u, '').replace(/\s+(?:kurta|कुर्ता)$/u, '');
-  const idMatch = name.match(/^#?(?:n\s*)?(\d+)$/u);
-  if (idMatch) return state.orders.filter(order => Number(order.id.slice(1)) === Number(idMatch[1]));
-  return state.orders.filter(order => normalize(order.customer) === name);
+// A script change can come from the recognizer. This deliberately limited
+// spelling key only suggests candidates. It never establishes identity.
+const consonants = { क:'k', ख:'kh', ग:'g', घ:'gh', च:'ch', छ:'chh', ज:'j', झ:'jh',
+  ट:'t', ठ:'th', ड:'d', ढ:'dh', ण:'n', त:'t', थ:'th', द:'d', ध:'dh', न:'n',
+  प:'p', फ:'ph', ब:'b', भ:'bh', म:'m', य:'y', र:'r', ल:'l', व:'v', श:'sh', ष:'sh', स:'s', ह:'h' };
+const vowels = { अ:'a', आ:'a', इ:'i', ई:'i', उ:'u', ऊ:'u', ए:'e', ऐ:'ai', ओ:'o', औ:'au',
+  'ा':'a', 'ि':'i', 'ी':'i', 'ु':'u', 'ू':'u', 'े':'e', 'ै':'ai', 'ो':'o', 'ौ':'au', 'ं':'n', 'ँ':'n', '्':'' };
+function spellingKey(name) {
+  let key = '';
+  for (let i = 0; i < name.length; i++) {
+    const letter = name[i];
+    if (Object.hasOwn(consonants, letter)) {
+      key += consonants[letter];
+      if (Object.hasOwn(consonants, name[i + 1]) || name[i + 1] === 'ं') key += 'a';
+    } else if (Object.hasOwn(vowels, letter)) key += vowels[letter];
+    else if (/[a-z ]/u.test(letter)) key += letter;
+    else return null;
+  }
+  return key.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/w/g, 'v');
 }
 
-function openOrder(state, query, edit, context) {
+function orderNumber(query) {
+  const name = trimClause(normalize(query));
+  const id = name.replace(/^(?:order|job|ऑर्डर|आर्डर|काम)\s+/u, '').replace(/^(?:number|नंबर|no\.?)\s+/u, '');
+  const digits = id.match(/^#?(?:n|एन)?\s*(\d+(?:\s+\d+)*)$/u);
+  if (digits) return Number(digits[1].replace(/\s/g, ''));
+  // Without an order prefix words such as “Do” can be a customer's name.
+  if (name === id && !/^(?:n|एन)\s+/u.test(id)) return null;
+  const words = id.replace(/^(?:n|एन)\s+/u, '').replace(/^(?:(?:zero|शून्य|जीरो|ज़ीरो)\s+)+/u, '');
+  return integerWords(words);
+}
+
+function findOrder(state, query) {
+  const name = trimClause(normalize(query)).replace(/\s+(?:ka|ki|के|का|की)\s+(?:kurta|order|job|कुर्ता|ऑर्डर)$/u, '').replace(/\s+(?:kurta|कुर्ता)$/u, '');
+  const id = orderNumber(name);
+  if (id !== null) return { matches: state.orders.filter(order => Number(order.id.slice(1)) === id), suggested: false };
+  const key = spellingKey(name);
+  let suggested = false;
+  const matches = state.orders.filter(order => {
+    const customer = normalize(order.customer);
+    if (customer === name) return true;
+    if (key && /[\u0900-\u097f]/u.test(name) !== /[\u0900-\u097f]/u.test(customer) && spellingKey(customer) === key) {
+      suggested = true;
+      return true;
+    }
+    return false;
+  });
+  return { matches, suggested };
+}
+
+function askWhich(state, action, matches) {
+  state.selectedOrderId = null;
+  state.pendingChoice = { action, orderIds: matches.map(order => order.id) };
+  const options = matches.map((order, i) => `${i + 1}. ${order.customer}, ${order.id}, version ${order.version}${order.dueDate ? ` due ${order.dueDate}` : ''}`);
+  const question = matches.length === 1 ? 'Possible match in another script. Please confirm the job number.'
+    : `${matches.length} jobs match. Which one? Say the job number or the place in this list.`;
+  return refuse(state, `${question} ${options.join('. ')}.`);
+}
+
+function selectChoice(state, choice, answer, context) {
+  const options = choice.orderIds.map(id => state.orders.find(order => order.id === id));
+  if (options.some(order => !order)) return refuse(state, 'The list of jobs changed. Please look up the customer again.');
+  const ordinal = answer.replace(/^(?:the|वो)\s+/u, '').replace(/\s+(?:one|वाला|वाली|wala|wali)$/u, '');
+  const index = [
+    /^(?:first|पहला|पहली|पहले|pehla|pahla|pehli)$/u,
+    /^(?:second|दूसरा|दूसरी|दूसरे|dusra|doosra|doosri)$/u,
+    /^(?:third|तीसरा|तीसरी|teesra|tisra)$/u,
+    /^(?:fourth|चौथा|चौथी|chautha)$/u,
+  ].findIndex(pattern => pattern.test(ordinal));
+  const id = orderNumber(answer);
+  const chosen = index >= 0 ? options[index] : options.find(order => Number(order.id.slice(1)) === id);
+  if (!chosen) return askWhich(state, choice.action, options);
+  return openOrder(state, chosen.id, choice.action, context);
+}
+
+function openOrder(state, query, action, context) {
   if (state.draft) return refuse(state, 'You have an unconfirmed draft. Save it or say “discard draft” before opening another job.');
-  const matches = findOrder(state, query);
-  if (!matches.length) return refuse(state, `No exact customer or job matched “${query}”. Use the customer name or a job number such as “show order N001”.`);
-  if (matches.length > 1) return refuse(state, `${matches.length} jobs match. Please name the job number: ${matches.map(order => `${order.id}${order.dueDate ? ` due ${order.dueDate}` : ''}`).join('; ')}.`);
+  const { matches, suggested } = findOrder(state, query);
+  if (!matches.length) {
+    state.selectedOrderId = null;
+    return refuse(state, `No exact customer or job matched “${query}”. Use the customer name or a job number such as “show order N001”.`);
+  }
+  if (matches.length > 1 || suggested) return askWhich(state, action, matches);
   const order = matches[0];
-  state.selectedOrderId = order.id;
   state.pendingConfirmation = false;
-  if (edit) {
+  if (action === 'repeat') {
+    const fit = order.versions.find(entry => entry.version === order.version);
+    if (!fit || !FIELDS.every(f => Number.isFinite(fit.measurements?.[f.key]) && fit.measurements[f.key] === order.measurements[f.key])) {
+      return refuse(state, 'This job does not have a complete confirmed fit. Choose another job.');
+    }
     remember(state);
+    state.selectedOrderId = null;
+    state.draft = { ...blankDraft(), customer: fit.customer, basis: fit.basis ?? 'unspecified',
+      measurements: clone(fit.measurements), copiedFrom: { orderId: order.id, version: fit.version, measurements: clone(fit.measurements) } };
+    state.message = `New kurta draft for ${fit.customer} using ${order.id}, version ${fit.version}. The old job is unchanged. Due date and notes are blank. Review the fit before saving.`;
+  } else if (action === 'edit') {
+    remember(state);
+    state.selectedOrderId = order.id;
     state.draft = draftFromOrder(order);
     state.message = `Editing ${order.id}, draft for version ${order.version + 1}. The confirmed version is unchanged.`;
   } else {
-    state.message = `${order.id}, version ${order.version}. ${readback(state)}`;
+    state.selectedOrderId = order.id;
+    state.message = readback(state);
   }
-  log(state, edit ? 'edit' : 'open', { orderId: order.id }, context);
+  log(state, action, { orderId: order.id, version: order.version }, context);
   return state;
+}
+
+function repeatQuery(text) {
+  const raw = text.replace(/^(?:please|कृपया)\s+/u, '');
+  if (/^(?:repeat this(?: order| fit)?|repeat selected|same fit(?:,)? new kurta|new kurta (?:with|using) (?:the )?same (?:fit|measurements)|इसी नाप से नया कुर्ता|isi naap se naya kurta)$/u.test(raw)) return '';
+  const patterns = [
+    /^(?:repeat|copy)(?: (?:the )?(?:fit|measurements|kurta))?(?: from| for)? (.+)$/u,
+    /^(?:(?:make|start|create) (?:a )?)?new (?:kurta|order) (?:from|using|based on) (.+)$/u,
+    /^(?:new kurta for|another kurta for) (.+?)[, ]+(?:same fit|same measurements|(?:using|with) (?:the )?(?:last|previous|same) (?:fit|measurements))$/u,
+    /^(.+?) (?:ke|ka|ki|के|का|की) (?:pichh?le|pichh?la|purane|purana|पिछले|पिछला|पुराने|पुराना) (?:naap|nap|नाप|माप) (?:se|par|lekar|से|पर|लेकर) (?:ek |एक )?(?:naya kurta|नया कुर्ता)(?: banao| बनाओ)?$/u,
+    /^(.+?) (?:ka|ke liye|का|के लिए) (?:ek aur|एक और|naya|नया) (?:kurta|कुर्ता)[, ]+(?:same fit|same naap|pichh?le naap se|ussi naap se|उसी नाप से|पिछले नाप से|पुराने नाप से)$/u,
+    /^(?:naya kurta|नया कुर्ता) (.+?) (?:ke|के) (?:pichh?le|पुराने|पिछले) (?:naap se|नाप से)$/u,
+    /^(.+?) (?:ka|का) (?:kurta repeat karo|कुर्ता रिपीट करो|नाप दोहराओ)$/u,
+  ];
+  for (const pattern of patterns) {
+    const match = raw.match(pattern);
+    if (match) return trimClause(match[1]);
+  }
+  return null;
 }
 
 /** Process one finite command atomically. The input state is never mutated. */
 export function processCommand(inputState, input, { now, source = 'text' } = {}) {
   const state = clone(inputState ?? createInitialState());
+  const { pendingChoice, pendingField, pendingAdjustment } = state;
+  state.pendingChoice = null;
+  state.pendingField = null;
+  state.pendingAdjustment = null;
   const context = { now: nowDate(now), source: String(source).slice(0, 40) };
   const raw = String(input ?? '').trim();
   state.lastTranscript = raw.slice(0, 2000);
   state.needsClarification = [];
-  const text = trimClause(normalize(raw));
+  let text = trimClause(normalize(raw));
   // Spoken short commands often acquire commas/full stops from a dictation engine.
   // Normalize punctuation only for these exact control phrases, never for numbers.
   const commandWords = text.replace(/[,;:.!?]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text) return refuse(state, 'No words were received. Your job is unchanged.');
   if (raw.length > 2000) return refuse(state, 'That command is too long. Please give one short instruction.');
-  if (/(?:\b(?:cm|centimetres?|centimeters?|centimetre|feet|foot|millimetres?|mm)\b|सेंटीमीटर|सेंटीमेटर|सेमी|फुट|फ़ुट)/u.test(text)) return refuse(state, 'Naap currently records inches only. Please convert and say the measurement explicitly in inches; nothing was changed.');
+  const note = raw.match(/^(?:note|notes|नोट)\s+([\s\S]+)$/iu);
+  if (!note && /(?:\b(?:cm|centimetres?|centimeters?|centimetre|feet|foot|millimetres?|mm)\b|सेंटीमीटर|सेंटीमेटर|सेमी|फुट|फ़ुट)/u.test(text)) return refuse(state, 'Naap currently records inches only. Please convert and say the measurement explicitly in inches; nothing was changed.');
+
+  if (pendingChoice) {
+    if (/^(?:cancel|cancel choice|never mind|रद्द करो|रहने दो|rehne do)$/u.test(commandWords)) {
+      state.message = 'Job selection cancelled. No order was changed.';
+      state.lastIntent = 'cancel';
+      return state;
+    }
+    // Only an explicit lookup or fresh command may replace a pending choice.
+    // Bare "yes" and unrelated measurements must never select a customer.
+    const newRequest = /^(?:show|find|open|retrieve|edit|repeat|copy|new|नया|दिखाओ|खोलो|सुधारो|undo|वापस)\s/u.test(text)
+      || /\s+(?:दिखाओ|dikhao|खोलो|नया कुर्ता|naya kurta)$/u.test(text) || repeatQuery(text) !== null;
+    if (!newRequest) return selectChoice(state, pendingChoice, commandWords, context);
+  }
 
   if (/^(?:undo|undo last|undo last change|go back|वापस|पिछला बदलाव हटाओ|पिछला बदलाव वापस(?: करो)?|pichh?la badlav wapas(?: karo)?|wapas)$/u.test(commandWords)) {
     const previous = state.undoStack.at(-1);
     if (!previous) return refuse(state, 'There is no unconfirmed change to undo. Confirmed version history is preserved.');
     const remaining = state.undoStack.slice(0, -1);
-    Object.assign(state, clone(previous), { undoStack: remaining, pendingConfirmation: false });
+    // Old installations may still contain whole-book snapshots. Ignore their
+    // order lists so a draft undo cannot roll a confirmed job backwards.
+    state.draft = clone(previous.draft ?? null);
+    state.selectedOrderId = previous.selectedOrderId ?? null;
+    state.undoStack = remaining;
+    state.pendingConfirmation = false;
     state.message = 'Last unconfirmed change undone. Review the draft before saving.';
     log(state, 'undo', {}, context);
     return state;
@@ -448,21 +633,35 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     state.lastIntent = 'readback';
     return state;
   }
-  if (/^(?:confirm|confirm save|save|save order|save job|save it|save karo|save kar do|yes|yes save|(?:haan|han)(?: pakka| save karo| save kar do)?|(?:हाँ|हां)(?: पक्का| सेव करो| सेव कर दो)?|सेव करो|सेव कर दो|सेव|पक्का|सब ठीक है(?: सेव करो)?|sab theek hai(?: save karo)?|sahi hai(?: save karo)?)$/u.test(commandWords)) return commit(state, context);
+  if (context.source === 'voice' && /^(?:yes|haan|han|हाँ|हां|सब ठीक है|sab theek hai|sahi hai)$/u.test(commandWords)) {
+    if (state.pendingConfirmation && state.draft) {
+      state.lastIntent = 'review';
+      state.message = 'To save this reviewed fitting, say “confirm”, “save it” or “पक्का”.';
+      return state;
+    }
+    return refuse(state, 'Please review the fitting first. Say “read back”.');
+  }
+  if (/^(?:confirm|confirm save|save|save order|save job|save it|save karo|save kar do|yes|yes save|(?:haan|han)(?: pakka| save karo| save kar do)?|(?:हाँ|हां)(?: पक्का| सेव करो| सेव कर दो)?|सेव करो|सेव कर दो|सेव|पक्का|pakka|सब ठीक है(?: सेव करो)?|sab theek hai(?: save karo)?|sahi hai(?: save karo)?)$/u.test(commandWords)) return commit(state, context);
   if (/^(?:show jobs|show orders|list jobs|list orders|all jobs|सभी काम|सभी ऑर्डर|सारे ऑर्डर|saare order|sab order|काम दिखाओ)$/u.test(text)) {
     state.message = state.orders.length ? `${state.orders.length} confirmed ${state.orders.length === 1 ? 'job' : 'jobs'}. ${state.orders.map(order => `${order.id}: ${order.customer}, ${order.status}${order.dueDate ? `, due ${order.dueDate}` : ''}`).join('. ')}` : 'No confirmed jobs yet.';
     state.lastIntent = 'list';
     return state;
   }
+  const repeat = repeatQuery(text);
+  if (repeat !== null) {
+    const target = repeat || selected(state)?.id;
+    return target ? openOrder(state, target, 'repeat', context) : refuse(state, 'Choose a confirmed job first. Say “repeat order N001”.');
+  }
+  if (/^(?:edit|edit selected|edit this|alter this|alter this order|नाप बदलो|इसी में बदलाव करो)$/u.test(text)) {
+    const order = selected(state);
+    return order ? openOrder(state, order.id, 'edit', context) : refuse(state, 'Open a confirmed job before editing it.');
+  }
   let match = text.match(/^(?:show|find|open|retrieve|दिखाओ|खोलो|dikhao)\s+(.+)$/u);
   if (!match) match = text.match(/^(.+?)\s+(?:दिखाओ|dikhao|खोलो)$/u);
-  if (match) return openOrder(state, match[1], false, context);
-  match = text.match(/^(?:edit|edit measurements|change order|सुधारो)\s+(.+)$/u);
-  if (match) return openOrder(state, match[1], true, context);
-  if (/^(?:edit|edit selected|edit this|नाप बदलो)$/u.test(text)) {
-    const order = selected(state);
-    return order ? openOrder(state, order.id, true, context) : refuse(state, 'Open a confirmed job before editing it.');
-  }
+  if (match) return openOrder(state, match[1], 'open', context);
+  match = text.match(/^(?:edit measurements|edit|alter|change order|सुधारो)\s+(.+)$/u)
+    ?? text.match(/^(.+?)\s+(?:ka naap badlo|का नाप बदलो|में बदलाव करो)$/u);
+  if (match) return openOrder(state, match[1], 'edit', context);
   if (/^(?:mark ready|ready|job ready|तैयार|तैयार है|तैयार करो|taiyar|taiyar hai)$/u.test(text)) {
     if (state.draft) return refuse(state, 'Review and save or discard the draft before marking a job ready.');
     const order = selected(state);
@@ -473,26 +672,76 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     log(state, 'ready', { orderId: order.id }, context);
     return state;
   }
-  match = text.match(/^(?:note|notes|नोट)\s+(.+)$/u);
-  if (match) {
+  const basis = parseBasis(commandWords);
+  if (basis) {
+    const target = state.draft ?? (selected(state) ? draftFromOrder(selected(state)) : null);
+    if (!target) return refuse(state, 'Start or open a job before choosing a measurement basis.');
+    if ((target.basis ?? 'unspecified') === basis) {
+      state.message = `${basisNames[basis]} already selected.`;
+      state.lastIntent = 'unchanged';
+      return state;
+    }
+    remember(state);
+    state.draft = { ...target, basis };
+    state.pendingConfirmation = false;
+    state.message = `${basisNames[basis]}. Numbers unchanged. Review before saving.`;
+    log(state, 'basis', { basis }, context);
+    return state;
+  }
+  const clearNote = /^(?:clear notes?|remove notes?|नोट हटाओ|नोट हटाएँ|note hatao)$/u.test(commandWords);
+  if (clearNote || note) {
     const target = state.draft ?? (selected(state) ? draftFromOrder(selected(state)) : null);
     if (!target) return refuse(state, 'Start or open a job before adding a note.');
-    if (match[1].length > 300) return refuse(state, 'Keep the job note under 300 characters.');
+    const content = clearNote ? '' : note[1].trim();
+    if (content.length > 300) return refuse(state, 'Keep the job note under 300 characters.');
+    if (/[<>\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(content)) {
+      return refuse(state, 'Please use a single line of plain text for the job note.');
+    }
     remember(state);
-    state.draft = { ...target, notes: match[1] };
+    state.draft = { ...target, notes: content };
     state.pendingConfirmation = false;
-    state.message = 'Note added to the draft. Review before saving.';
+    state.message = clearNote ? 'Draft note cleared. Review before saving.' : 'Note added to the draft. Review before saving.';
     log(state, 'draft', { fields: ['notes'] }, context);
     return state;
   }
 
-  const found = markers(text);
+  // A bare value is valid only as an immediate answer to a question about
+  // one field. Unqualified deltas can also refer to the last single change.
+  const lastChange = state.lastIntent === 'draft' && state.draft ? state.audit.at(-1)?.detail?.change : null;
+  let replacement = null;
+  let found = markers(text);
+  if (pendingAdjustment && found.length === 1 && found[0].index === 0 && found[0].end === text.length && found[0].key !== 'dueDate') {
+    text += ` ${pendingAdjustment}`;
+  } else if (!found.length && (state.draft || selected(state))) {
+    const answer = text.match(/^(?:actually|no|i mean|नहीं|नहि|nahi|nahin|मतलब)[,\s]+(.+)$/u);
+    if (answer && lastChange) {
+      const corrected = parseSingleMeasurement(answer[1].replace(correctionFiller, ''), lastChange.before, undefined, lastChange.direction);
+      if (corrected.error) {
+        state.pendingField = lastChange.key;
+        return refuse(state, `${corrected.error} Say the final ${lastChange.key} in inches.`);
+      }
+      replacement = { ...lastChange, direction: corrected.direction };
+      text = `${lastChange.key} ${corrected.value}`;
+    } else {
+      const value = parseSingleMeasurement(text, undefined);
+      if (pendingField && (!value.error || value.direction)) text = `${pendingField} ${text}`;
+      else if (value.direction && lastChange) text = `${lastChange.key} ${text}`;
+      else if (value.direction) {
+        state.pendingAdjustment = text;
+        return refuse(state, 'Which measurement should change? Say length, chest, waist, shoulder or sleeve.');
+      }
+    }
+    found = markers(text);
+  }
   if (found.some(marker => marker.key === 'sleeve' || marker.key === 'shoulder')
     && /\b(?:left|right|baaya|daaya|baaye|daaye|baayan|daayan)\b|(?:^|\s)(?:बायाँ|बायां|बायें|बाएं|बायीं|बाईं|बाया|दायाँ|दायां|दायें|दाएं|दायीं|दाईं|दाया|दाहिना|दाहिनी)(?:\s|$)/u.test(text)) {
     return refuse(state, 'This kurta template has one sleeve and one shoulder value, not separate left/right measurements. Please state one shared value, or keep an asymmetry note; nothing was changed.');
   }
   const head = parseHead(found.length ? text.slice(0, found[0].index) : text);
   if (head.error) return refuse(state, head.error);
+  if (head.delta && found.filter(marker => marker.key !== 'dueDate').length > 1) {
+    return refuse(state, 'Please say a separate direction for each measurement.');
+  }
   if (!found.length && !head.newOrder && head.customer === undefined) return refuse(state, 'No supported action was found. Please say a field and an exact measurement.');
   if (head.newOrder && state.draft) return refuse(state, 'An unconfirmed draft is already open. Save it or say “discard draft” before starting another.');
   let candidate = head.newOrder ? blankDraft() : state.draft ? clone(state.draft) : selected(state) ? draftFromOrder(selected(state)) : null;
@@ -501,6 +750,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   const problems = [];
   const updates = [];
   const seen = new Set();
+  let changeDetail;
   for (let i = 0; i < found.length; i += 1) {
     const marker = found[i];
     const clause = text.slice(marker.end, found[i + 1]?.index ?? text.length);
@@ -511,9 +761,19 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
       if (parsed.error) problems.push(parsed.error);
       else { candidate.dueDate = parsed.value; updates.push('due date'); }
     } else {
-      const parsed = parseMeasurement(clause, candidate.measurements[marker.key], head.delta);
-      if (parsed.error) problems.push(`${FIELDS.find(field => field.key === marker.key).label}: ${parsed.error}`);
-      else { candidate.measurements[marker.key] = parsed.value; updates.push(marker.key); }
+      const before = candidate.measurements[marker.key];
+      const parsed = parseMeasurement(clause, before, head.delta);
+      if (parsed.error) {
+        if (found.length === 1 && !head.newOrder) state.pendingField = marker.key;
+        const label = FIELDS.find(field => field.key === marker.key).label;
+        problems.push(`${label}: ${parsed.error}${state.pendingField ? ` Say the final ${marker.key} in inches.` : ''}`);
+      } else {
+        candidate.measurements[marker.key] = parsed.value;
+        updates.push(marker.key);
+        if (found.length === 1 && !head.newOrder && head.customer === undefined) {
+          changeDetail = replacement ?? { key: marker.key, before, direction: parsed.direction };
+        }
+      }
     }
   }
   if (problems.length) return refuse(state, problems);
@@ -522,14 +782,14 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     state.lastIntent = 'unchanged';
     return state;
   }
-  remember(state);
+  if (!replacement) remember(state);
   state.draft = candidate;
   if (head.newOrder) state.selectedOrderId = null;
   state.pendingConfirmation = false;
   const missing = missingFields(candidate);
   const change = updates.length ? `${updates.map(field => field === 'due date' ? `Due ${candidate.dueDate || 'not set'}` : `${field} ${prettyNumber(candidate.measurements[field])}`).join(' · ')}.` : '';
   state.message = `${head.newOrder ? `New kurta draft${candidate.customer ? ` for ${candidate.customer}` : ''}.` : `Draft updated${candidate.orderId ? ` for version ${candidate.baseVersion + 1}` : ''}.`} ${change} ${missing.length ? `Still needed: ${missing.join(', ')}.` : 'Say “read back”, then “confirm” to save.'}`.replace(/\s+/g, ' ').trim();
-  log(state, 'draft', { fields: updates, newOrder: !!head.newOrder }, context);
+  log(state, 'draft', { fields: updates, newOrder: !!head.newOrder, ...(changeDetail ? { change: changeDetail } : {}) }, context);
   return state;
 }
 

@@ -23,3 +23,164 @@ body[data-language=hi]{--sans:-apple-system,BlinkMacSystemFont,'Noto Sans Devana
 button,.button,.language-switch button,.book-toolbar .button,.sheet-actions .button,.order-card-footer button,.dialog-close,.command-footer button,.practice-notice button,.site-footer button,.fitting-meta button{min-height:44px}.measurement-value input{min-height:44px}.dialog-close{min-width:44px}
 @media(max-width:800px) and (min-width:641px){.workspace{grid-template-columns:minmax(265px,.85fr) minmax(0,1.15fr)}.mic-button strong{font-size:14px}.mic-button span span#mic-detail{font-size:10px}.sheet-actions .button{font-size:10px}.measurement-label{font-size:13px}.measurement-label small{font-size:9px}.measurements-header{font-size:8px}.sheet-heading-row h2{font-size:29px}}
 @media(max-width:640px){.intro-description{font-size:14px}.bench-description{font-size:14px}.mic-button strong{font-size:16px}.mic-button span span#mic-detail{font-size:11px}.readback-setting{font-size:13px}.voice-footnote{font-size:11px}.customer-entry input,.command-entry textarea{font-size:16px}.measurement-label{font-size:15px}.measurement-label small{font-size:11px}.measurement-change .change-kind{font-size:10px}.sheet-actions .button{font-size:11px}.unit-note,.sheet-bottom>span:nth-child(2){font-size:11px}.book-empty p{font-size:12px}.due-row input{min-height:44px}.due-row label{font-size:12px}.site-footer p{font-size:11px}.example-command>span:last-child{font-size:11px}}
+
+/* Counter layout. Keep work surfaces close to the microphone. */
+@media screen{
+  .site-header{max-width:1260px;padding:14px 30px;min-height:76px}
+  .brand-caption{font-size:.75rem;letter-spacing:1.4px;max-width:138px}
+  .slips-link,.button-quiet,.language-switch button,.storage-status{font-size:.875rem}
+  .slips-link{display:inline-flex;min-height:44px;align-items:center;text-underline-offset:4px}
+  .intro{padding:25px 0 24px;gap:18px}
+  .intro h1{font-size:clamp(2.35rem,4vw,3.8rem);margin:9px 0 6px;letter-spacing:-.04em}
+  .intro-description{font-size:1rem;color:#4b6056}
+  .intro-aside{padding:8px 20px 0 0}
+  .intro-aside p{display:none}
+  .intro .eyebrow,.section-heading .eyebrow,.step-label,.mini-label,.sheet-kicker,.sheet-status,.dialog-top .eyebrow{font-size:.75rem;letter-spacing:1px}
+  .sample-start,.prompt-header button{background:transparent;border:0;padding:4px 0;font-size:.9rem;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+  .sample-start{color:#306444;min-height:36px;text-align:left}
+  .working .intro{display:none}
+  .working .workspace{margin-top:20px}
+  .workspace{align-items:start;gap:22px;scroll-margin:10px}
+  .voice-bench,.fitting-sheet{min-width:0;padding:24px 27px}
+  .voice-bench h2,.sheet-heading-row{margin:12px 0 8px}
+  .bench-description,.transcript-box p.empty-transcript{font-size:1rem;color:#d4e2d8;line-height:1.5}
+  .voice-language-row{margin:12px 0 10px;font-size:.92rem}
+  .voice-language-row select,.fit-type select{appearance:none;max-width:68%;padding:6px 32px 6px 12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7'%3E%3Cpath d='M1 1L6 6L11 1' fill='none' stroke='%23889e90' stroke-width='1.5'/%3E%3C/svg%3E");background-size:12px;background-position:right 12px center;background-repeat:no-repeat;font-size:.9rem}
+  .mic-button{min-height:76px}
+  .mic-button strong{font-size:1.1rem}
+  .mic-button span span#mic-detail{max-width:none;font-size:.84rem}
+  .mic-status-line,.readback-setting,.command-entry summary,.command-footer button{font-size:.92rem}
+  .mic-status-line{margin:12px 0}
+  .transcript-box{min-height:95px;padding:12px 16px}
+  .transcript-box p,.transcript-source,.order-summary,.order-meta,.fit-feedback,.sheet-heading-row,.history-context,.voice-reply,.choice-box,.slip-note,.dialog-title,.source-panel{overflow-wrap:anywhere}
+  .transcript-box p{font-size:1.18rem}
+  .transcript-source,.mini-label,.voice-footnote,.command-footer span{font-size:.8rem;color:#c4dace}
+  .command-entry textarea{font-size:1rem}
+  .voice-footnote{max-width:none}
+  .voice-reply,.voice-error{padding:10px 13px;margin:0 0 10px;font-size:.95rem;line-height:1.45;border-left:2px solid var(--gold)}
+  .voice-reply{background:#12352d;color:#fff6dc}
+  .prompt-card{margin:12px 0 14px;border-top:1px dashed #759585;padding-top:9px}
+  .prompt-header{display:flex;justify-content:space-between;gap:12px;align-items:center}
+  .prompt-header span{font-size:.75rem;letter-spacing:1px;color:#b7d3c0}
+  .prompt-header button{color:#f4d58b;font-size:.875rem}
+  #coach-text{font:1.25rem/1.38 var(--serif);margin:3px 0 7px;color:#fff6de}
+  #coach-note{font-size:.9rem;color:#c4dcca;margin:0}
+  .sheet-heading-row h2{font-size:2.2rem}
+  .sheet-status{color:#526653}.sheet-status.pending{color:#7a5922}
+  .garment-drawing{height:55px;width:45px}
+  .fitting-meta{margin:0 0 6px;font-size:.8rem;letter-spacing:.2px;flex-wrap:wrap}
+  .fitting-meta button,.customer-entry label,.customer-entry .button{font-size:.9rem}
+  .customer-entry{margin:14px 0 17px}
+  .customer-entry input,.notes-row input,.search-box input{font-size:1rem}
+  .measurements-header,.order-id,.version-badge,.practice-tag{font-size:.75rem;letter-spacing:.45px;color:#526653}
+  .measurements-header,.measurement-row{grid-template-columns:minmax(0,1fr) minmax(76px,.75fr) minmax(105px,1fr);gap:6px}
+  .measurement-row{min-height:54px}
+  .measurement-value input{width:100%;max-width:118px;font-size:1.55rem}
+  .measurement-value input:enabled{background:#fbfaf4;border-color:#e6e7db}
+  .measurement-label{font-size:1rem}
+  .measurement-label small,.measurement-change .change-kind,.unit-note,.order-meta,.sheet-bottom>span:nth-child(2),.order-count,.sheet-kicker,.fitting-meta,.due-row label span,.customer-entry label{font-size:.8rem;color:#54685b}
+  .sheet-kicker{font-size:.75rem}
+  .measurement-change .change-values{font-size:.96rem;font-weight:600;color:#2c6746}
+  .fit-type,.notes-row,.due-row,.search-box{display:flex;align-items:center;justify-content:space-between;font-size:.9rem;gap:12px;margin:6px 0;padding:0;border:0;min-width:0}
+  .notes-row{margin-top:10px}
+  .notes-row label,.due-row label,.fit-type label{font-size:.9rem;color:#51634f;flex-shrink:0}
+  .notes-row input,.fit-type select,.search-box input,.due-row input{min-height:42px;min-width:0;border:1px solid #ccd4c8;border-radius:5px;background-color:#fafaf3;color:var(--ink)}
+  .due-row input{font-size:.9rem;max-width:195px}
+  .notes-row input,.search-box input{padding:7px 10px;flex:1}
+  .notes-row input{max-width:75%}
+  #confirmed-note{overflow-wrap:anywhere;max-width:76%;text-align:right}
+  .search-box{margin:0 0 16px}
+  .search-box input{max-width:420px}
+  .fit-feedback,.fit-feedback ul,.notice{font-size:.94rem;color:#345142}
+  .fit-feedback{margin:14px 0;line-height:1.5}
+  .fit-feedback.error-feedback{color:#783319}
+  .fit-feedback.review-ready{color:#674d1e}
+  .fit-feedback.saved-feedback{color:#24512d}
+  .saved-actions,.choice-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .saved-actions button{flex:1}
+  .sheet-actions .button,.saved-actions .button,.choice-box .button,.book-toolbar .button,.dialog-actions .button,.practice-notice button,.order-card-footer button,body[data-language=hi] .sheet-actions .button{min-height:44px;font-size:.875rem;white-space:normal;line-height:1.4}
+  .source-panel,.choice-box{background:#f6f3e2;border:1px solid #e4dabc;padding:10px 14px;border-radius:6px;margin:4px 0 12px}
+  .source-panel strong,.source-panel span,.choice-box strong{display:block;font-size:.92rem}
+  .source-panel span{font-size:1.02rem;margin-top:2px}
+  .choice-box strong{width:100%}
+  .order-card-footer,.order-meta,.order-summary,.book-empty p,.site-footer p,.site-footer button,.dialog-subtitle,.history-top,.history-values,.history-context,.history-change,.toast{font-size:.875rem;color:#4e624e}
+  .order-select h3{margin:5px 0}
+  .order-summary{margin-bottom:4px}
+  .dialog-body,.slip-note,.confirmation-copy{font-size:1rem}
+  .dialog-body p,.dialog-body li{overflow-wrap:anywhere}
+  .dialog-subtitle{margin-bottom:8px}
+  .history-context,.history-change{margin:3px 0 0}
+  .dialog-actions{position:sticky;bottom:-28px;background:var(--sheet);border-top:1px solid var(--line);padding:12px 0}
+  .manual-copy{width:100%;color:var(--ink);padding:8px}
+  #handoff-status{margin:12px 0}
+  .toast{color:white;background:#163e35}
+  .examples{padding-left:1.4em}.examples li{margin:5px 0}
+  .practice-notice{margin:14px 0 0;min-height:50px;padding:3px 16px;gap:14px;display:flex;align-items:center;flex-wrap:wrap}
+  .practice-notice>span{margin-right:auto}
+  .practice-notice button{margin:0}
+}
+@media screen and (max-width:960px){
+  .voice-bench,.fitting-sheet{padding:19px}
+  .workspace{gap:14px;grid-template-columns:minmax(270px,.95fr) minmax(0,1.3fr)}
+  .intro-aside{padding-right:0;min-width:155px}
+  .tape-drawing{width:150px}
+  .sheet-actions .button,.saved-actions .button{padding:8px}
+  .measurements-header,.measurement-row{grid-template-columns:minmax(0,1fr) 75px 97px}
+  .header-actions{gap:15px}
+}
+@media screen and (max-width:760px){
+  .site-header{padding:11px 16px;gap:10px;min-height:65px}
+  .storage-status,.brand-caption,.intro-aside{display:none}
+  .brand{gap:5px}.brand-mark{width:20px}
+  .header-actions{gap:12px}
+  .language-switch button{min-width:35px;padding:3px 6px}
+  .wordmark{font-size:2.1rem}
+  main{padding:0 14px}
+  .workspace{display:flex;flex-direction:column;align-items:stretch}
+  .intro{padding:19px 0}
+  .intro h1,body[data-language=hi] .intro h1{font-size:2.42rem;margin:9px 0}
+  .intro-description{font-size:.94rem}
+  .voice-bench h2{font-size:1.72rem}
+  .working .voice-bench .bench-topline,.working .voice-bench h2,.working .bench-description{display:none}
+  .working .voice-language-row{margin-top:0}
+  .fitting-sheet{scroll-margin-top:12px}
+  .sheet-actions .button,.saved-actions .button{padding:7px 10px}
+  .sheet-actions .undo-button{min-width:44px}
+  .sheet-actions .undo-button svg{display:block}
+  .sheet-actions .undo-button span{display:none}
+  .fit-type select,.due-row input,.voice-language-row select{font-size:1rem}
+  .due-row label span{display:none}
+  .practice-notice{gap:4px 12px;padding:8px 12px;flex-direction:row}
+  .practice-notice>span{width:100%}
+  .practice-notice button{font-size:.85rem}
+  .details-dialog{padding:16px}
+  .dialog-actions{bottom:-16px}
+  .measurement-label{font-size:.94rem}
+  .measurement-row,.measurements-header{grid-template-columns:minmax(0,1fr) minmax(68px,25%) minmax(85px,32%);gap:3px}
+  .measurements-header{font-size:.7rem}
+  .measurement-change .change-values{font-size:.84rem}
+  .sheet-heading-row h2{font-size:1.85rem}
+  .notes-row label{max-width:38%}
+}
+@media screen and (max-width:390px){
+  .brand-mark{display:none}
+  .voice-bench,.fitting-sheet{padding:16px 13px}
+  .header-actions{gap:8px}
+  .measurement-label{font-size:.85rem}
+  .due-row input{max-width:155px}
+  .customer-entry>div{flex-wrap:wrap}
+  .customer-entry input{flex-basis:130px}
+  .mic-button{padding:12px}
+  .measurement-change .change-values{font-size:.8rem}
+}
+
+.trial-panel{border:1px solid #8ea998;border-radius:6px;background:#12362e;padding:13px 16px 4px;margin-bottom:16px;color:#f2f7ed}
+.trial-panel strong{font:1.35rem/1.2 var(--serif);color:#f6d489}
+.trial-panel p{font-size:.9rem;line-height:1.45;margin:6px 0}
+.trial-panel button{background:transparent;color:#f8d987;border:none;text-decoration:underline;text-underline-offset:3px;padding:0;font-size:.9rem}
+.task-options{display:flex;gap:12px;flex-wrap:wrap}
+.task-options label{font-size:.8rem;display:grid;gap:5px;flex:1}
+.task-options select{appearance:none;min-height:44px;border-radius:5px;padding:4px 30px 4px 11px;background:#f9f9f0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 7'%3E%3Cpath d='M1 1L6 6L11 1' fill='none' stroke='%23345344' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center/12px;color:var(--ink);font-size:1rem;border:1px solid var(--line)}
+.practice-notice{justify-content:flex-start}
+.feedback-symbol{display:none}
+@media screen and (max-width:640px){.practice-notice button{padding:0 3px}.practice-notice>span{font-size:.83rem}.practice-notice{gap:0 10px}}
