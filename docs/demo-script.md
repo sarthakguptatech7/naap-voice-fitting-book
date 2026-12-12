@@ -50,4 +50,4 @@ The participant's Flow account is already registered and verified. Project-speci
 
 **Published video:** [Naap on YouTube](https://www.youtube.com/watch?v=czOCOmgl-II), public on `@Sarthak.insight`. The public page shows **2:34**. The upload includes 41 timed English (India) caption entries with the Hindi words retained, and AI use was disclosed. YouTube playback remains unverified because its player continued buffering after a reload.
 
-**Round 2 submission complete:** the portal accepted this YouTube link together with the public repository, pitch PDF and live application. Verification was recorded at **5:22 am IST on 28 November 2026**; the entry is **Under review**. The shortlist decision is not yet known.
+**Round 2 submission complete:** the portal accepted this YouTube link together with the public repository, pitch PDF and live application. Verification was recorded at **5:22 am IST on 28 November 2026**; the entry subsequently qualified for the finale. This script documents the original recording. See [the new live demonstration](finale.md).

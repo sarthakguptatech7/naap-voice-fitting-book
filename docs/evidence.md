@@ -6,13 +6,13 @@ Prepared 28 November 2026, Asia/Kolkata. This file separates researched facts, t
 
 Naap is a hackathon prototype of a voice-operated fitting book for Hindi-speaking tailors. Its scoped flow records five kurta measurements in inches, supports explicit and relative corrections, requires readback and confirmation, and preserves earlier garment versions for the work slip. The interface uses browser speech services and a documented command parser; it is not an open-ended conversational agent. Records are stored in the browser. Speech support varies by device and may depend on a remote recognition service. The proposed first pilot is five tailoring shops in Shahjahanpur. No user interviews, adoption, measured productivity gains or market validation are claimed.
 
-## Verified release status
+## Round 2 release record
 
 - The public site opened successfully without signing in.
 - The [public source repository](https://github.com/sarthakguptatech7/naap-voice-fitting-book) at commit `2f76d4cefe016d2696ae26b0746bd7da7c0eea45` contains the exact 23-file prepared upload. Every Git blob hash and byte length matched; the five GitHub-editor files had no formatting differences.
 - [GitHub Actions run 46081631192](https://github.com/sarthakguptatech7/naap-voice-fitting-book/actions/runs/46081631192) passed in 29 seconds. It covered all 160 automated checks, the static build, real Docker Compose startup without secrets, and the health endpoint and served application files.
 - The actual browser interface passed the text-command capture, correction, review, confirmation, retrieval and version-history journey, including persistence after reload.
-- All three Round 1 activities passed their quality checks. Round 2 was submitted and verified at **5:22 am IST on 28 November 2026**, with the portal showing **Under review**. All submission checks were confirmed for Naap under **Livelihoods and small business**, **Uttar Pradesh**, as an extension of the Round 1 idea. The public repository, YouTube video, uploaded pitch PDF and live application were accepted. The shortlist decision is not yet known.
+- All three Round 1 activities passed their quality checks. Round 2 was submitted and verified at **5:22 am IST on 28 November 2026**, with the portal showing **Under review**. All submission checks were confirmed for Naap under **Livelihoods and small business**, **Uttar Pradesh**, as an extension of the Round 1 idea. The public repository, YouTube video, uploaded pitch PDF and live application were accepted. Naap was subsequently selected for the 13 December finale. See [the finale guide](finale.md) for the updated workflow and limits.
 
 The final demonstration is **2:34** with **304 spoken words across English and Hindi**. It uses AI-generated English narration (Neerja) and Hindi command audio (Swara) over real UI text-command footage. Live microphone recognition and device-spoken readback remain unvalidated; on-screen review worked when cloud speech synthesis was unavailable.
 
