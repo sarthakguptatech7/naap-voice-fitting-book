@@ -1,4 +1,4 @@
-import { createSarvamSession, supportsSarvam } from './sarvam-mic.mjs';
+import { createSarvamSession, supportsSarvam, MAX_CLIP_SECONDS } from './sarvam-mic.mjs';
 
 const preference = 'naap.speech-provider.v1';
 const modeKey = 'naap.speech-send.v1';
@@ -57,7 +57,7 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
   async function probe() {
     if (!checking) return;
     const controller = new AbortController();
-    const limit = setTimeout(() => controller.abort(), 5000);
+    const limit = setTimeout(() => controller.abort(), 10500);
     try {
       const response = await fetch('/api/speech', { mode:'same-origin', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer', signal:controller.signal });
       if (response.status !== 200 || (await response.json())?.available !== true) return;
@@ -88,8 +88,8 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
     mode.options[0].textContent = words('After a pause', 'रुकने पर');
     mode.options[1].textContent = words('Tap to send', 'बटन दबाकर');
     note.textContent = id === 'sarvam'
-      ? words('Sarvam transcribes clips up to 12 seconds. Naap saves no audio. Your browser reads replies aloud.',
-              'Sarvam 12 सेकंड तक की आवाज़ लिखता है। Naap ऑडियो सेव नहीं करता। जवाब ब्राउज़र सुनाता है।')
+      ? words('Sarvam transcribes up to 28 seconds at a time. Naap saves no audio. Your browser reads replies aloud.',
+              'Sarvam 28 सेकंड तक की आवाज़ लिखता है। Naap ऑडियो सेव नहीं करता। जवाब ब्राउज़र सुनाता है।')
       : words('Your browser handles speech and readback. It may use an online service. Naap saves no audio.',
               'ब्राउज़र आवाज़ पहचानता है और जवाब सुनाता है। वह ऑनलाइन सेवा इस्तेमाल कर सकता है। Naap ऑडियो सेव नहीं करता।');
     fallback.textContent = words('Switch to browser', 'ब्राउज़र चुनें');
@@ -114,6 +114,11 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
   function listening() {
     action.disabled = !ready;
     actionLabel.textContent = ready ? words('Send now', 'अभी भेजें') : words('Speak now', 'अब बोलें');
+    if (current?.held) {
+      statusNode.textContent=words('Recording paused. Tap Send now to check the words.', 'रिकॉर्डिंग रुकी है। शब्द जाँचने के लिए “अभी भेजें” दबाएँ।');
+      if(detail) detail.textContent=words('Clip ready for review.', 'बोलकर दिया नाप जाँचें।');
+      return;
+    }
     const hint = manual() ? words('Tap Send now when finished.', 'बोलकर “अभी भेजें” दबाएँ।')
                           : words('Pause to send automatically.', 'रुकने पर अपने आप भेज देंगे।');
     if (detail) detail.textContent = hint;
@@ -146,7 +151,9 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
     }
     button.disabled = status !== 'speaking';
     if (hint) hint.textContent = words('Wait for “Speak now”.', '“अब बोलें” का इंतज़ार करें।');
-    if (status === 'transcribing') {
+    if(status==='checkingSpeech'){
+      label.textContent=words('Checking measurements…','नाप जाँच रहे हैं…');
+    } else if (status === 'transcribing') {
       const tick = () => {
         const seconds = Math.floor((performance.now() - uploadStarted) / 1000);
         label.textContent = words('Transcribing', 'लिख रहे हैं') + ' · ' + seconds + ' s';
@@ -166,6 +173,12 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
     session ??= createSarvamSession();
     const input = current = session.create();
     input.manual = manual();
+    input.onlimit = () => {
+      if(current!==input || phase!=='listening')return;
+      clearInterval(timer);ready=true;
+      elapsed.textContent=MAX_CLIP_SECONDS+' / '+MAX_CLIP_SECONDS+' s';
+      listening();
+    };
     input.onlevel = value => {
       if (current === input && phase === 'listening') level.value = value;
     };
@@ -175,8 +188,8 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
       began = performance.now();
       listening();
       const tick = () => {
-        const seconds = Math.min(12, Math.floor((performance.now() - began) / 1000));
-        elapsed.textContent = seconds + ' / 12 s';
+        const seconds = Math.min(MAX_CLIP_SECONDS, Math.floor((performance.now() - began) / 1000));
+        elapsed.textContent = seconds + ' / ' + MAX_CLIP_SECONDS + ' s';
       };
       tick();
       timer = setInterval(tick, 250);

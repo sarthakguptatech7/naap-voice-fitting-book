@@ -1,4 +1,5 @@
 import { nextReading, deskCommand, hasDraftDetails, listOrders, countsFor, dueLabel, dayOffset, localDay } from './workday.mjs';
+import { fitAttempt, requestFit } from './interpret.mjs';
 import { kurtaDiagram, measurementGlyph, emptyBookArt } from './kurta.mjs';
 import { editDigits, validInches } from './keypad.mjs';
 import { checkPanel } from './pass.mjs';
@@ -27,7 +28,7 @@ const provider = speechProvider({
 let transcriptProvider = '';
 const hasSynthesis = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
 let trial = null;
-let askedKey=null;
+let askedKey=null, pendingFit=null;
 let orderFilter='all', guide=0, padIndex=0, buffer='', firstKey=true;
 let state = createInitialState();
 let preferences = { language:'en', speechLanguage:'en-IN', autoReadback:true };
@@ -65,8 +66,9 @@ const turns = speechTurns({
   onTurn(turn) {
     if (!sessionWanted || speaking) return;
     if (turn.suspect) { voiceClarify('repeated'); return; }
-    runCommand(explicitRepeat(turn.text),'voice');
-    if (!recognition && sessionWanted && !speaking) restartListening();
+    const handled=runCommand(explicitRepeat(turn.text),'voice');
+    const resume=()=>{if(!recognition && sessionWanted && !speaking && !pendingFit) restartListening();};
+    if(handled?.then) handled.then(resume); else resume();
   }
 });
 
@@ -480,7 +482,7 @@ function render() {
 
   $('review-button').disabled = !item;
   $('confirm-button').hidden = isSaved;
-  $('confirm-button').disabled = Boolean(state.pendingCheck) || !draft || crossTabConflict || !draft.customer || !!missingFields().length;
+  $('confirm-button').disabled = !!pendingFit || Boolean(state.pendingCheck) || !draft || crossTabConflict || !draft.customer || !!missingFields().length;
   $('confirm-button').firstElementChild.textContent = t(state.pendingConfirmation ? 'confirm':'saveSlip');
   $('edit-button').hidden = !isSaved;
   $('save-hint').textContent = t(state.pendingConfirmation ? 'reviewHint' : isSaved ? 'savedHint':'saveHint');
@@ -628,10 +630,51 @@ function showToast(message) {
   toastTimer = setTimeout(()=>{ $('toast').hidden = true; },4200);
 }
 
-function runCommand(text,source='text',{speak=false}={}) {
+// A control, new utterance or closed microphone always wins over a late answer.
+function cancelFit() {
+  if(!pendingFit)return;
+  const old=pendingFit;
+  pendingFit=null;
+  old.controller.abort();
+  if(speechStatus==='checkingSpeech')speechStatus='idle';
+  $('command-submit').disabled=false;
+  $('command-submit').textContent=t('applyCommand');
+  $('interim-transcript').hidden=true;
+  $('last-transcript').hidden=false;
+  $('confirm-button').disabled=true;
+}
+async function clarifyFit(plan,command,source) {
+  const token={controller:new AbortController(),book:state};
+  pendingFit=token;
+  state.pendingConfirmation=false;
+  clearTimeout(restartTimer);
+  clearTimeout(startWatch);
+  const old=recognition;
+  recognition=null;starting=listening=false;
+  try{old?.abort();}catch{}
+  if(source==='voice')speechStatus='checkingSpeech';
+  render();
+  $('confirm-button').disabled=true;
+  $('command-submit').disabled=true;
+  $('command-submit').textContent=words('Checking…','जाँच रहे हैं…');
+  if(source==='voice'){
+    $('last-transcript').hidden=true;
+    $('interim-transcript').textContent=command;
+    $('interim-transcript').hidden=false;
+    document.querySelector('.transcript-box').hidden=false;
+  }
+  const result=await requestFit(plan,token.controller.signal);
+  if(pendingFit!==token)return false;
+  cancelFit();
+  if(token.book!==state || crossTabConflict || (source==='voice'&&!sessionWanted))return false;
+  return runCommand(command,source,{resolved:result});
+}
+
+function runCommand(text,source='text',{speak=false,resolved=null}={}) {
   const command = String(text || '').trim();
   if (!command) return false;
   if (crossTabConflict) { customFeedback='crossTab'; render(); return false; }
+  if(pendingFit)cancelFit();
   if (source!=='voice') {
     voiceErrorKey='';
     if (turns.pending || speechStatus==='transcribing') state.pendingConfirmation=false;
@@ -650,7 +693,21 @@ function runCommand(text,source='text',{speak=false}={}) {
   const before = copy(currentItem()?.measurements || {});
   const prev = state;
   try {
-    state = deskCommand(state,command,askedKey,{now:new Date(),source});
+    const context={now:new Date(),source};
+    if(resolved) state=resolved;
+    else if(source==='voice'||source==='text'){
+      const plan=fitAttempt(state,command,askedKey,context);
+      if(plan.text && navigator.onLine!==false)return clarifyFit(plan,command,source);
+      state=plan.result;
+    }else state = deskCommand(state,command,askedKey,context);
+    if(source==='voice' && state.needsClarification?.length && (!$('command-input').value.trim() ||
+        $('command-input').dataset.recovery===$('command-input').value)){
+      $('command-input').value=command;
+      $('command-input').dataset.recovery=command;
+      $('command-details').open=true;
+    }else if(source==='voice' && $('command-input').dataset.recovery===$('command-input').value){
+      $('command-input').value='';$('command-input').rows=2;delete $('command-input').dataset.recovery;
+    }
     latestSource = source;
     if (source === 'voice') transcriptProvider = provider.id;
     if (state.lastIntent==='confirm' || state.lastIntent==='list') $('search').value='';
@@ -735,13 +792,13 @@ function renderSpeech() {
 }
 function restartListening(delay=350) {
   clearTimeout(restartTimer);
-  if (!sessionWanted || speaking || !provider.available) return;
+  if (pendingFit || !sessionWanted || speaking || !provider.available) return;
   speechStatus='restarting';
   renderSpeech();
   restartTimer=setTimeout(()=>{ if(sessionWanted && !speaking && !listening && !starting) beginListening(); },delay);
 }
 function beginListening() {
-  if(!provider.available || !sessionWanted || speaking || recognition || listening || starting) return;
+  if(pendingFit || !provider.available || !sessionWanted || speaking || recognition || listening || starting) return;
   voiceErrorKey='';
   starting=true;
   speechStatus='starting';
@@ -779,12 +836,14 @@ function beginListening() {
   instance.onstart=()=>{
     if(instance!==recognition || !sessionWanted || speaking){try{instance.abort();}catch{}return;}
     clearTimeout(startWatch);
-    if(provider.sarvam) watch(42000); else browserWatch();
+    if(provider.sarvam) watch(62000); else browserWatch();
     starting=false;listening=true;speechStatus='listening';renderSpeech();
   };
   turns.begin();
   gotInput=false;
   watch(15000);
+  const held=instance.onlimit;
+  instance.onlimit=()=>{ if(instance===recognition){clearTimeout(startWatch); held?.();} };
   if(provider.sarvam) instance.onspeechend=()=>{
     if(instance!==recognition || !sessionWanted || speaking) return;
     watch(24000);
@@ -803,6 +862,18 @@ function beginListening() {
     if(instance!==recognition || speaking) return;
     starting=false;listening=false;
     if(['no-speech','aborted'].includes(event.error) && !provider.sarvam && sessionWanted) return quietBrowser();
+    if(event.error==='too-long' && event.transcript){
+      const field=$('command-input');
+      if(!field.value.trim()||field.dataset.recovery===field.value){
+        field.value=event.transcript;
+        field.dataset.recovery=field.value;
+        field.rows=4;
+      }else{
+        // Preserve a separate unsent typed instruction as well.
+        state.lastTranscript=event.transcript;
+        latestSource='voice';transcriptProvider=provider.id;
+      }
+    }
     const errors={'too-long':'micTooLong','limit':'micLimit','not-allowed':'micBlocked','service-not-allowed':'micBlocked','audio-capture':'micMissing','network':'micNetwork','no-speech':'micSilent','language-not-supported':'micLanguage'};
     micFailure(event.error==='sarvam-failed' ? 'sarvamFailed' : errors[event.error] || serviceError);
   };
@@ -830,6 +901,8 @@ function micFailure(key){
   render();
 }
 function stopVoice({cancelSpeech=true}={}) {
+  const cancelled=!!pendingFit;
+  cancelFit();
   sessionWanted=false;listening=false;starting=false;
   const cancelledReview=(turns.pending || speechStatus==='transcribing') && state.pendingConfirmation;
   if (cancelledReview) {
@@ -848,7 +921,7 @@ function stopVoice({cancelSpeech=true}={}) {
   }
   speechStatus=speaking?'speaking':'idle';
   $('interim-transcript').hidden=true;
-  if (cancelledReview) render(); else renderSpeech();
+  if (cancelledReview || cancelled) render(); else renderSpeech();
 }
 function say(text) {
   if(!text) return;
@@ -1061,6 +1134,7 @@ $('mic-button').addEventListener('click',()=>{
     } else if(listening && provider.canSend) recognition?.stop();
     return;
   }
+  if(pendingFit)stopVoice();
   turns.forget();
   if(!inputName())return;
   $('speech-options').hidden=true; $('voice-settings').setAttribute('aria-expanded','false');
@@ -1068,10 +1142,22 @@ $('mic-button').addEventListener('click',()=>{
   if(hasSynthesis){speechEpoch++;speechSynthesis.cancel();speaking=false;clearTimeout(speechTimer);}
   beginListening();
 });
-$('command-form').addEventListener('submit',event=>{
+$('command-form').addEventListener('submit',async event=>{
   event.preventDefault();
-  if(inputName()&&runCommand($('command-input').value,'text')) $('command-input').value='';
+  const field=$('command-input'),raw=field.value;
+  if(pendingFit?.book===state&&!sessionWanted)return;
+  if(!raw.trim() || field.disabled)return;
+  if(inputName()&&await runCommand(raw,'text')&&field.value===raw){
+    field.value='';field.rows=2;delete field.dataset.recovery;
+  }
 });
+$('command-input').addEventListener('input',()=>{
+  if(pendingFit||sessionWanted||speaking)stopVoice();
+  delete $('command-input').dataset.recovery;
+});
+for (const key of ['customer-input','job-note','due-date']){
+  $(key).addEventListener('input',()=>{if(pendingFit)stopVoice();});
+}
 $('command-input').addEventListener('keydown',event=>{if(event.key==='Enter' && (event.ctrlKey||event.metaKey)){event.preventDefault();$('command-form').requestSubmit();}});
 $('customer-form').addEventListener('submit',event=>{
   event.preventDefault();const name=$('customer-input').value.trim();
@@ -1164,7 +1250,7 @@ $('clear-practice').addEventListener('click',()=>{if(practiceRoute)location.assi
 $('about-button').addEventListener('click',openAbout);
 $('dialog-close').addEventListener('click',closeDialog);
 $('details-dialog').addEventListener('click',event=>{if(event.target===$('details-dialog')){const rect=event.target.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeDialog();}});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&sessionWanted){stopVoice();showToast(t('sessionPaused'));}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&(sessionWanted||pendingFit)){stopVoice();showToast(t('sessionPaused'));}});
 window.addEventListener('pagehide',()=>stopVoice());
 window.addEventListener('storage',event=>{
   if((event.key===null || event.key===STORAGE_KEY) && localStorage.getItem(STORAGE_KEY)!==savedRaw){crossTabConflict=true;stopVoice();if($('details-dialog').open)closeDialog();if($('pad').open)$('pad').close();renderStorage();render();}

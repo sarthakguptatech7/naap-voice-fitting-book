@@ -49,11 +49,11 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
     restart = schedule(() => { if (current === epoch && active) listen(); }, 320);
   }
 
-  function fail(key, retry = false) {
+  function fail(key, retry = false, transcript) {
     pause();
     if (!retry) { active = false; provider?.close?.(); }
     turns.cancel();
-    onFailure(key);
+    onFailure(key, transcript);
     resume();
   }
 
@@ -82,10 +82,12 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
       input.onstart = () => {
         if (mic !== input) return;
         cancel(watchdog);
-        if (provider?.sarvam) watch(42000, 'sarvam-failed');
+        if (provider?.sarvam) watch(62000, 'sarvam-failed');
         else watchBrowser();
         onStatus('listening');
       };
+      const held=input.onlimit;
+      input.onlimit=()=>{ if(mic===input){cancel(watchdog);held?.();} };
       if (provider?.sarvam) input.onspeechend = () => {
         if (mic !== input) return;
         watch(24000, 'sarvam-failed');
@@ -103,7 +105,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
         if (mic !== input) return;
         const code = event.error;
         if (code === 'not-allowed' || code === 'service-not-allowed') fail('denied');
-        else if (['sarvam-failed','too-long','limit'].includes(code)) fail(code);
+        else if (['sarvam-failed','too-long','limit'].includes(code)) fail(code,false,event.transcript);
         else if (code === 'audio-capture' && provider?.sarvam) fail('capture');
         else if (code === 'network') fail('network');
         else if (code === 'no-speech') fail(turns.pending ? 'incomplete' : 'silent');

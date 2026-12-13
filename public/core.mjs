@@ -8,16 +8,15 @@ export const FIELDS = Object.freeze([
 ]);
 
 const ALIASES = {
-  length: ['length', 'lambai', 'lambaai', 'लंबाई', 'लम्बाई', 'लंबाइ', 'लेंथ', 'लेंग्थ'],
-  chest: ['chest', 'seena', 'sina', 'सीना', 'छाती', 'चेस्ट'],
-  waist: ['waist', 'kamar', 'कमर', 'वेस्ट'],
-  shoulder: ['shoulder', 'shoulders', 'shoulder width', 'kandha', 'kandhe', 'कंधा', 'कंधे', 'कन्धा', 'कन्धे', 'शोल्डर', 'शोल्डर्स'],
-  sleeve: ['sleeve', 'sleeves', 'sleeve length', 'sleeves length', 'aasteen', 'asteen', 'aastin', 'astin',
-    'baju', 'baaju', 'bazu', 'baazu', 'आस्तीन', 'आस्तिन', 'बाजू', 'बाज़ू', 'बांह', 'बाँह', 'स्लीव', 'स्लीव्स',
-    'आस्तीन की लंबाई', 'आस्तीन की लम्बाई', 'बाजू की लंबाई', 'बाजू की लम्बाई', 'स्लीव लेंथ',
-    'स्लीव की लंबाई', 'स्लीव की लम्बाई', 'स्लीव length', 'sleeve की लंबाई', 'sleeve की लम्बाई',
-    'आस्तीन की length', 'बाँह की लंबाई', 'बांह की लंबाई', 'बाज़ू की लंबाई',
-    'aasteen ki lambai', 'asteen ki lambai', 'baju ki lambai', 'baaju ki lambai', 'sleeve ki lambai'],
+  length: ['length', 'lambai', 'lambaai', 'lambayi', 'लंबाई', 'लम्बाई', 'लंबाइ', 'लम्बाइ', 'लेंथ', 'लेंग्थ', 'लैन्थ', 'लेंथ्'],
+  chest: ['chest', 'seena', 'sina', 'seene', 'chhati', 'chaati', 'chhaati', 'सीना', 'सीने', 'छाती', 'चेस्ट', 'चैस्ट'],
+  waist: ['waist', 'waistline', 'kamar', 'कमर', 'वेस्ट', 'वेस्टलाइन'],
+  shoulder: ['shoulder', 'shoulders', 'shoulder width', 'width of shoulders', 'width of the shoulders',
+    'kandha', 'kandhe', 'kandhaa', 'कंधा', 'कंधे', 'कन्धा', 'कन्धे', 'कंधों', 'शोल्डर', 'शोल्डर्स',
+    'कंधे की चौड़ाई', 'कंधों की चौड़ाई', 'कंधे की चौडाई', 'कंधों की चौडाई', 'शोल्डर विड्थ',
+    'kandhe ki chaudai', 'kandhe ki chaudayi', 'kandhe ki chaurai'],
+  sleeve: ['sleeve', 'sleeves', 'aasteen', 'asteen', 'aastin', 'astin',
+    'baju', 'baaju', 'bazu', 'baazu', 'आस्तीन', 'आस्तिन', 'आस्तीनों', 'बाजू', 'बाज़ू', 'बांह', 'बाँह', 'स्लीव', 'स्लीव्स'],
   dueDate: ['due date', 'delivery date', 'due', 'delivery', 'डिलीवरी तारीख', 'डिलीवरी', 'तारीख'],
 };
 
@@ -67,14 +66,29 @@ Object.entries({
   'chhatees': 36, 'saintees': 37, 'adtees': 38, 'adhtees': 38, 'adhtis': 38,
   'arthis': 38, 'artees': 38, 'untaalis': 39, 'chaalis': 40, 'iktaalis': 41,
   'bayaalis': 42, 'taintaalis': 43, 'chavaalis': 44, 'paintaalis': 45, 'pachaas': 50,
+  'अडतीस': 38, 'अडतालीस': 48, 'सत्रा': 17, 'सतरह': 17, 'बाईश': 22, 'बत्तिस': 32,
+  'चालिस': 40, 'छत्तिस': 36, 'सैंतिस': 37,
+  'satra': 17, 'chhatis': 36, 'attis': 38, 'adthis': 38,
   'one hundred': 100, 'एक सौ': 100, 'ek sau': 100, 'hundred': 100,
 }).forEach(([word, n]) => NUMBER_WORDS.set(word.normalize('NFC'), n));
+
+// Hindi recognition can spell English numbers in Devanagari. Translate
+// number tokens only, never guess words in names, labels or job notes.
+const ENGLISH_TRANSCRIPTS = new Map(Object.entries({
+  'ज़ीरो':'zero', 'जीरो':'zero', 'वन':'one', 'टू':'two', 'थ्री':'three', 'फोर':'four', 'फ़ोर':'four',
+  'फाइव':'five', 'फ़ाइव':'five', 'सिक्स':'six', 'सेवन':'seven', 'एट':'eight', 'नाइन':'nine',
+  'टेन':'ten', 'इलेवन':'eleven', 'ट्वेल्व':'twelve', 'थर्टीन':'thirteen', 'फोर्टीन':'fourteen',
+  'फिफ्टीन':'fifteen', 'सिक्सटीन':'sixteen', 'सिक्स्टीन':'sixteen', 'सेवेंटीन':'seventeen',
+  'सेवनटीन':'seventeen', 'एटीन':'eighteen', 'नाइनटीन':'nineteen', 'ट्वेंटी':'twenty', 'ट्वेन्टी':'twenty',
+  'थर्टी':'thirty', 'फोर्टी':'forty', 'फ़ोर्टी':'forty', 'फॉर्टी':'forty', 'फिफ्टी':'fifty',
+  'सिक्स्टी':'sixty', 'सेवेंटी':'seventy', 'एटी':'eighty', 'नाइंटी':'ninety',
+}).map(([word, value]) => [word.normalize('NFC'), value]));
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const edgePunctuation = /^[\s,;:।!?]+|[\s,;:।!?]+$/g;
 const trimClause = text => text.trim().replace(edgePunctuation, '').replace(/^\.(?!\d)/, '').replace(/\.$/, '').trim();
 
-function normalize(text) {
+export function normalize(text) {
   return String(text ?? '').normalize('NFC').toLowerCase()
     .replace(/[०-९]/g, d => String('०१२३४५६७८९'.indexOf(d)))
     .replace(/[\u200b-\u200d\ufeff]/g, '')
@@ -96,6 +110,12 @@ function integerWords(text) {
 /** Strict number parsing: unknown or ambiguous material returns null. */
 export function parseNumber(input) {
   let text = normalize(input);
+  if (/\.\d{3,}/u.test(text)) return null;
+  text = text.replace(/[\p{L}\p{M}]+/gu, word => ENGLISH_TRANSCRIPTS.get(word) ?? word)
+    .replace(/^(?:साड़े|साडे)(?=\s|\d)/u, 'साढ़े')
+    .replace(/^(saadhe|sadhe|saade|sade|sawa|sava|paune)(?=\d)/u, '$1 ')
+    .replace(/^(.+?)\s+(हाफ़?|half|aadha|आधा|आधी)$/u, (all, whole, suffix) =>
+      integerWords(whole) > 1 ? whole + ' and ' + suffix : all);
   text = text.replace(/¼/g, ' 1/4').replace(/½/g, ' 1/2').replace(/¾/g, ' 3/4')
     .replace(/(\d)\s*[/⁄]\s*(?=\d)/gu, '$1/')
     .replace(/^(साढ़े|साढे|सवा|पौने)(?=\d)/u, '$1 ')
@@ -293,25 +313,38 @@ function validCustomer(raw) {
   // Do not store an unfinished "for …" or another instruction as the name.
   if (/(?:^|\s)(?:for|and|save|confirm|banao|karo|के|लिए|और|बनाओ|करो|सेव|पक्का|फॉर|कृपया)(?:\s|$)/u.test(text)) return null;
   if (/^(?:name|named|is|grahak|नाम|है|का नाम)$/u.test(text) || /(?:^|\s)(?:ke liye|aur|with)$/u.test(text)) return null;
+  // Reject a swallowed measurement, even when the recognizer spells out
+  // every number or uses a period instead of a comma between fields.
+  if (text.split(/[\s.'’-]+/u).some(word => NUMBER_WORDS.has(word) || ENGLISH_TRANSCRIPTS.has(word))) return null;
+  if (/(?:^|\s)(?:is|are|hai|hain|है|हैं|था|थी|का|की|ka|ki|naam|नाम|नाप|माप|naap|maap|measurements?|साइज़?|size|inches|inch|इंच|बनाना|बना|banana|करना|लिखो|रखना|लेना|नहीं|नहि|नया|note|नोट|with|for|his|her|has|a|the|at|needs?|wants?|set|make|repeat|same|previous|measure|sleeves?|shorter|longer|less|more)(?:\s|$)/u.test(text)) return null;
   return text.replace(/(^|[\s'-])([a-z])/g, (_, space, letter) => space + letter.toUpperCase());
 }
 
 const politeRequest = text => trimClause(text.replace(/^(?:please|कृपया|प्लीज़?)[,\s]+/u, '')
   .replace(/[,\s]+(?:please|प्लीज़?)$/u, ''));
 
+// Only remove connectors *before a known field*. A final “and” may
+// belong to a fraction cut short by the microphone.
+function beforeLabel(raw) {
+  const text = trimClause(raw)
+    .replace(/(?:^|[,\s])(?:the|his|her|its|इसकी|उसकी|इनकी|उनकी|इसका|उसका|इनका|उनका|इसके|उसके|इनके|उनके|इसमें|ismein|iska|uska|iski|uski|iske|uske|कुर्ते की|kurte ki)$/u, '');
+  return trimClause(trimClause(text).replace(/(?:^|[,\s])(?:with|and|aur|और|then|फिर|phir|और फिर|and then)$/u, ''));
+}
+
 function parseHead(raw) {
   const text = politeRequest(trimClause(raw));
   if (!text || /^(?:please|कृपया|प्लीज़?)$/u.test(text)) return {};
+  if (/^(?:(?:write down|record|take|note down|enter|put down)(?: the)?(?: measurements?)?|measurements?|(?:नाप|माप) (?:लिखो|लिख लो|नोट करो|ले लो)|(?:naap|maap) (?:likho|likh lo|note karo|le lo))$/u.test(text)) return {};
   if (/^(?:(?:can|could) you )?(?:please\s+)?(?:correct|change|update|set|make|बदलो|बदलें|सुधारो|ठीक करो)(?: the)?$/u.test(text)) return {};
   if (/^(?:(?:please )?(?:increase|add|lengthen)(?: the)?|बढ़ाओ|बढाओ|badhao)$/u.test(text)) return { delta: 1 };
   if (/^(?:(?:please )?(?:decrease|reduce|subtract|shorten)(?: the)?|घटाओ|ghatao)$/u.test(text)) return { delta: -1 };
   // A creation verb belongs only to a new job, never to a measurement or note.
-  const request = text.replace(/\s+(?:बनाओ|बना दो|बना दीजिए|शुरू करो|banao|bana do)$/u, '');
+  const request = text.replace(/\s+(?:बनाओ|बना दो|बना दीजिए|बना देना|बनाना है|बनाना हैं|शुरू करो|banao|bana do|bana dena|banana hai)$/u, '');
   let match = request.match(/^(?:(?:start|create|make|add|शुरू करो)\s+)?(?:(?:a|एक|ek)\s+)?(?:new|naya|nayi|नया|नई|नयी|न्यू)\s+(?:kurta(?:\s+order)?|order|job|कुर्ता|ऑर्डर|आर्डर)(?=$|[\s,:.])\s*(.*)$/u);
   if (match) {
     const tail = trimClause(match[1]);
     if (!tail) return { newOrder: true, customer: '' };
-    const name = tail.replace(/^(?:for|customer|grahak|ग्राहक|फॉर|बनाओ|banao)\s+/u, '')
+    const name = tail.replace(/^(?:for|customer|grahak|ग्राहक|कस्टमर|फॉर|बनाओ|banao)\s+/u, '')
       .replace(/\s+(?:ke liye|के लिए)$/u, '');
     const customer = validCustomer(name);
     return customer ? { newOrder: true, customer } : { error: 'Please state only the customer name after “new kurta for”.' };
@@ -321,26 +354,57 @@ function parseHead(raw) {
     const customer = validCustomer(match[1]);
     return customer ? { newOrder: true, customer } : { error: 'Please say a clear customer name.' };
   }
-  match = text.match(/^(?:customer(?: name)?|name|grahak|ग्राहक|नाम)\s*(?:is|है|:)?\s+(.+)$/u);
+  // “Ravi के लिए एक कुर्ता बनाना है” also explicitly requests a new garment.
+  match = request !== text && request.match(/^(.+?) (?:के लिए|का|ke liye|ka) (?:एक |ek )?(?:kurta|कुर्ता)$/u);
   if (match) {
     const customer = validCustomer(match[1]);
-    return customer ? { customer } : { error: 'Customer names can contain letters, spaces, apostrophes and hyphens; no numbers or instructions.' };
+    return customer ? { newOrder: true, customer } : { error: 'Please say a clear customer name.' };
+  }
+  match = text.match(/^(?:(new|नया|naya) )?(?:(?:customer|grahak|ग्राहक|कस्टमर)(?: (?:का |ka )?(?:name|नाम|naam))?|(?:my )?name|(?:मेरा )?नाम|(?:mera )?naam)(?:\s+(?:is|है|hai))?\s*[:,]?\s+(.+)$/u);
+  if (match) {
+    const customer = validCustomer(match[2].replace(/\s+(?:है|hai)$/u, ''));
+    return customer ? { customer, newOrder: !!match[1] } : { error: 'Customer names can contain letters, spaces, apostrophes and hyphens; no numbers or instructions.' };
   }
   return { error: `I could not understand “${text}”. Try “new kurta for Ravi”, “chest 38.5”, “read back” or “show Ravi”.` };
 }
 
-const fieldLookup = new Map(Object.entries(ALIASES).flatMap(([key, values]) => values.map(value => [value, key])));
-const fieldPattern = [...fieldLookup.keys()].sort((a, b) => b.length - a.length)
+const fieldLookup = new Map(Object.entries(ALIASES).flatMap(([key, values]) => values.map(value => [normalize(value), key])));
+const alternatives = words => [...words].map(normalize).sort((a, b) => b.length - a.length)
   .map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-// Speech providers sometimes join a field and a digit, e.g. "सीना38".
-const fieldMarker = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${fieldPattern})(?![\\p{L}\\p{M}])`, 'gu');
+// Bind sleeve length before any standalone label. Mixed-script transcripts
+// often say "sleeve की लेंथ", which is one sleeve value, never kurta length.
+const sleeveWord = '(?:' + alternatives(ALIASES.sleeve) + ')';
+const lengthWord = '(?:' + alternatives(ALIASES.length) + ')';
+const sleeveLength = sleeveWord + ' (?:(?:की|का|ki|ka) )?' + lengthWord +
+  '|length of (?:the )?' + sleeveWord;
+// Either boundary may touch digits ("सीना38कमर36") but not a word.
+const fieldMarker = new RegExp('(?<![\\p{L}\\p{M}])(?:(' + sleeveLength +
+  ')|(' + alternatives(fieldLookup.keys()) + '))(?![\\p{L}\\p{M}])', 'gu');
 function markers(text) {
-  return [...text.matchAll(fieldMarker)].map(match => ({ key: fieldLookup.get(match[1]), index: match.index, end: match.index + match[0].length }));
+  return [...text.matchAll(fieldMarker)].map(match => ({
+    key: match[1] ? 'sleeve' : fieldLookup.get(match[2]), label: match[0],
+    index: match.index, end: match.index + match[0].length,
+  }));
+}
+
+/** Offsets refer to normalize(input), regardless of the script of the digits. */
+export function measurementMentions(input) { return markers(normalize(input)); }
+
+// A name immediately before "length" can otherwise swallow "cuff" or
+// "pant" and silently redirect a measurement to the kurta's body length.
+// The same guard is available to alternate transcription paths.
+export function unsupportedMeasurementScope(input) {
+  const text = normalize(input);
+  const qualifiers = text.replace(/([\p{L}\p{M}]+|\d+) (?:and|और|aur) (?:a )?(?:half|आधा|आधी|aadha|aadhi|adha) /gu,
+    (phrase, number) => integerWords(number) !== null ? number + ' ' : phrase);
+  return /(?<![\p{L}\p{M}])(?:sides?|arms?|armholes?|armpits?|arm hole|haath|hath|hands?|cuffs?|necklines?|necks?|collars?|hips?|seat|biceps?|elbows?|wrists?|thighs?|inseam|leg|hem|slit|pockets?|pant(?:s)?|trousers?|shirts?|blouse|salwar|pyjamas?|pajamas?|kurti|pajama|paijama|gala|mori|ghera|हाथ|हाथों|गला|गले|कॉलर|कालर|कफ|कलाई|कोहनी|आर्महोल|बगल|आसन|मोहरी|कूल्हे|हिप्स?|पैंट|पेंट|पाजामा|पजामा|पायजामा|सलवार|कुर्ती|शर्ट|ब्लाउज|जेब)(?![\p{L}\p{M}])/u.test(text)
+    || /(?:^|[\s,])(?:flat|flat lay|half|आधा|आधी|aadha|aadhi|adha) (?:chest|waist|सीना|छाती|चेस्ट|कमर|वेस्ट|seena|kamar)(?![\p{L}\p{M}])/u.test(qualifiers);
 }
 
 export function measurementKey(input) {
-  const key = fieldLookup.get(trimClause(normalize(input)));
-  return key === 'dueDate' ? undefined : key;
+  const text = trimClause(normalize(input));
+  const first = markers(text)[0];
+  return first?.key !== 'dueDate' && first?.label === text ? first.key : undefined;
 }
 
 // A verification reads one actual tape value. It has no edit grammar, no
@@ -390,18 +454,49 @@ function askCheck(state, check) {
 function removeMeasurementGrammar(raw) {
   let text = trimClause(raw);
   text = text.replace(/(?<=\d)(?:in(?:ch(?:es)?)?)(?=\s|$)|\s+in$/gu, ' ')
-    .replace(/^(?:का नाप|का माप|ka naap|ka maap)\s+/u, '')
-    .replace(/\s+(?:(?:की|का|ki|ka)\s+)?(?:कर दो|कर दें|कर दीजिए|कर देना|करो|रख दो|रख दें|रखिए|रखना|बनाओ|kar do|kar dena|karo|rakh do|rakhna)$/u, '');
+    .replace(/^(?:(?:का|की|ka|ki) )?(?:नाप|माप|naap|maap|साइज़?|size|measurement)(?=[:,\s])/u, '')
+    .replace(/\s+(?:(?:की|का|ki|ka)\s+)?(?:कर दो|कर दें|कर दीजिए|कर देना|करना है|करो|रख दो|रख दें|रख दीजिए|रख देना|रखिए|रखनी है|रखना है|रखना|रखनी|लिख दो|लिख लो|बनाओ|kar do|kar dena|karo|rakh do|rakhna hai|rakhna|rakhni hai|rakh dena|likh lo)$/u, '');
   text = text.replace(/\b(?:of\s+)?(?:an|a)\s+inch(?:es)?\b/gu, ' ');
   text = text.replace(/\b(?:inches|inch)\b/gu, ' ').replace(/इंच/gu, ' ');
   text = text.replace(/(?:″|")$/u, '').trim();
-  text = text.replace(/^(?:(?:is|at|equals|to|by|of|it|the|measurement|ko|ka|ki|hai|है|को|का|की|में|से|करो|करें|रखो|रखें|कर|रख|बनाओ)\s+)+/u, '');
-  text = text.replace(/(?:\s+(?:is|it|please|kar|karo|karen|rakho|rakhen|hai|kardo|kar do|rakh do|करो|करें|कर|रखो|रखें|है|कर दो|रख दो|चाहिए|हो))+$/u, '');
+  text = trimClause(text).replace(/^(?:(?:is|are|should be|will be|measures?|at|equals|to|by|of|it|the|measurement|ko|ka|ki|hai|hain|hoga|hogi|है|हैं|होगा|होगी|को|का|की|में|से|करो|करें|रखो|रखें|कर|रख|बनाओ)[,:\s]+)+/u, '');
+  text = text.replace(/(?:\s+(?:is|it|please|kar|karo|karen|rakho|rakhen|hai|hain|hoga|hogi|kardo|kar do|rakh do|करो|करें|कर|रखो|रखें|है|हैं|होगी|होगा|रहेगी|रहेगा|कर दो|रख दो|चाहिए|हो))+$/u, '');
   return trimClause(text).replace(/\s+/g, ' ');
 }
 
-const correctionCue = /^(.*?)[\s,]+(?:nahi|nahin|नहीं|नहि|no|actually|i mean|मतलब|बल्कि)[,\s]+(.+)$/u;
+const correctionCue = /^(.*?)[\s,]+(?:nahi|nahin|नहीं|नहि|no|actually|i mean|sorry|सॉरी|मतलब|बल्कि)[,\s]+(.+)$/u;
 const correctionFiller = /^(?:(?:but|instead|actually|only|just|sirf|bas|बल्कि|सिर्फ़|सिर्फ|केवल|बस|मतलब)[,\s]+)+/u;
+
+// “Chest 38, sorry, chest 39” is the existing correction grammar with
+// the field repeated. Require the same adjacent field and a correction
+// cue. Both measurements are still parsed and checked in one operation.
+function foldCorrections(text, found) {
+  for (let i = found.length - 1; i > 0; i--) {
+    const a = found[i - 1], b = found[i];
+    if (a.key !== b.key || a.key === 'dueDate') continue;
+    const between = trimClause(text.slice(a.end, b.index));
+    if (/[\s,](?:nahi|nahin|नहीं|नहि|no|actually|i mean|sorry|सॉरी|मतलब|बल्कि)$/u.test(between)) {
+      text = text.slice(0, a.end) + ' ' + between + ' ' + trimClause(text.slice(b.end));
+    }
+  }
+  return text;
+}
+
+// "40 length, 38 chest" is only a reverse list when *every* number has
+// its own following label. Never infer a field from the order of numbers.
+function valueFirstList(text, found) {
+  if (!found[0]?.index || found.at(-1).end !== text.length || found.length > FIELDS.length) return text;
+  const pairs = [];
+  let start = 0;
+  for (const marker of found) {
+    const pair = trimClause(text.slice(start, marker.index));
+    const value = parseInspection(start ? pair.replace(/^(?:and|और|aur)\s+/u, '') : pair, marker.key);
+    if (value.error) return text;
+    pairs.push(marker.key + ' ' + value.value);
+    start = marker.end;
+  }
+  return pairs.join(', ');
+}
 
 // A mid-utterance correction replaces the first proposal. Both proposals
 // refer to the same original value, never to an intermediate changed draft.
@@ -876,10 +971,19 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   const lastChange = state.lastIntent === 'draft' && state.draft ? state.audit.at(-1)?.detail?.change : null;
   let replacement = null;
   let found = markers(text);
+  if (unsupportedMeasurementScope(text)) {
+    return refuse(state, 'Please give only kurta length, chest, waist, shoulder width or sleeve length. Nothing was changed.');
+  }
+  const corrected = !pendingField && !pendingAdjustment && found.at(-1)?.end === text.length
+    ? valueFirstList(text, found) : foldCorrections(text, found);
+  if (corrected !== text) {
+    text = corrected;
+    found = markers(text);
+  }
   // “Actually, sleeve a quarter shorter” and its Hindi equivalent must use
   // the original sleeve, even when the recognizer splits the two phrases.
   if (lastChange && found.length === 1 && found[0].key === lastChange.key &&
-      /^(?:actually|no|i mean|नहीं|नहि|nahi|nahin|मतलब)$/u.test(trimClause(text.slice(0, found[0].index)))) {
+      /^(?:actually|no|i mean|sorry|सॉरी|नहीं|नहि|nahi|nahin|मतलब)$/u.test(trimClause(text.slice(0, found[0].index)))) {
     const revised = parseSingleMeasurement(trimClause(text.slice(found[0].end)).replace(correctionFiller, ''),
       lastChange.before, undefined, lastChange.direction);
     if (revised.error) {
@@ -894,7 +998,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   if (pendingAdjustment && found.length === 1 && found[0].index === 0 && found[0].end === text.length && found[0].key !== 'dueDate') {
     text += ` ${pendingAdjustment}`;
   } else if (!found.length && (state.draft || selected(state))) {
-    const answer = text.match(/^(?:actually|no|i mean|नहीं|नहि|nahi|nahin|मतलब)[,\s]+(.+)$/u);
+    const answer = text.match(/^(?:actually|no|i mean|sorry|सॉरी|नहीं|नहि|nahi|nahin|मतलब)[,\s]+(.+)$/u);
     if (answer && lastChange) {
       const corrected = parseSingleMeasurement(answer[1].replace(correctionFiller, ''), lastChange.before, undefined, lastChange.direction);
       if (corrected.error) {
@@ -918,8 +1022,13 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     && /\b(?:left|right|baaya|daaya|baaye|daaye|baayan|daayan)\b|(?:^|\s)(?:बायाँ|बायां|बायें|बाएं|बायीं|बाईं|बाया|दायाँ|दायां|दायें|दाएं|दायीं|दाईं|दाया|दाहिना|दाहिनी)(?:\s|$)/u.test(text)) {
     return refuse(state, 'This kurta template has one sleeve and one shoulder value, not separate left/right measurements. Please state one shared value, or keep an asymmetry note; nothing was changed.');
   }
-  const head = parseHead(found.length ? trimClause(text.slice(0, found[0].index)).replace(/\s+(?:with|and|aur|और)$/u, '') : text);
+  const head = parseHead(found.length ? beforeLabel(text.slice(0, found[0].index)) : text);
   if (head.error) return refuse(state, head.error);
+  const fillingFor=state.draft?.customer || (!state.draft && selected(state)?.customer);
+  if (!head.newOrder && head.customer && fillingFor && context.source!=='controls' &&
+      normalize(fillingFor) !== normalize(head.customer)) {
+    return refuse(state, 'A different customer is selected. Start a new order for this fitting or edit the selected order first.');
+  }
   if (head.delta && found.filter(marker => marker.key !== 'dueDate').length > 1) {
     return refuse(state, 'Please say a separate direction for each measurement.');
   }
@@ -938,7 +1047,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     const next = found[i + 1];
     let clause = text.slice(marker.end, next?.index ?? text.length);
     // A trailing conjunction alone can be a clipped fraction ("22 and …").
-    if (next) clause = trimClause(clause).replace(/\s+(?:and|aur|और)$/u, '');
+    if (next) clause = beforeLabel(clause);
     if (seen.has(marker.key)) { problems.push(`You named ${marker.key === 'dueDate' ? 'the due date' : marker.key} more than once. Say its final value once.`); continue; }
     seen.add(marker.key);
     if (marker.key === 'dueDate') {

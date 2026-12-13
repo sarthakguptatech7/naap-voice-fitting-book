@@ -1,7 +1,9 @@
 // One bounded turn at a time. The app owns restarts, readback and confirmation.
 const RATE = 16000;
 const FRAME_MS = 20;
-const MAX_FRAMES = 12000 / FRAME_MS;
+// Leave headroom under the service's 30s synchronous limit.
+export const MAX_CLIP_SECONDS = 28;
+const MAX_FRAMES = MAX_CLIP_SECONDS * 1000 / FRAME_MS;
 const PAUSE_MS = 1300;
 const TAIL_FRAMES = 240 / FRAME_MS;
 
@@ -79,6 +81,7 @@ class Utterance {
   floor = 0.001;
   recent = [];
   calibrated = false;
+  steady = 0;
   peak = 0;
   preRoll = 0;
   meterPeak = 0;
@@ -134,7 +137,11 @@ class Utterance {
     }
     if (this.recent.length === 8) {
       const low = Math.min(...this.recent), high = Math.max(...this.recent);
-      if (high < low * 1.4 && high < this.peak * .6) this.floor = (high + low) / 2;
+      // A loud but steady fan can be close to speech level. Require another
+      // 400 ms of stable levels before treating that louder sound as room noise.
+      this.steady = high < low * 1.14 ? this.steady + 1 : 0;
+      if ((high < low * 1.4 && high < this.peak * .6) ||
+          (this.steady >= 20 && high < this.peak * .88)) this.floor = (high + low) / 2;
     }
     this.peak = Math.max(this.peak, rms);
     const threshold = this.started ? Math.max(.0018, 1.6 * this.floor) : Math.max(.003, 2.6 * this.floor);
@@ -154,8 +161,8 @@ class Utterance {
     } else if (++this.quiet * FRAME_MS >= PAUSE_MS && !this.manual) {
       return 'done';
     }
-    // Allow a complete command to end near the limit. Only silence can run
-    // over it. Never submit the beginning of a longer command.
+    // Allow a natural pause to finish after the last possible spoken frame.
+    // If speech continues beyond it, the text must be checked before use.
     const duration = this.frames.length - this.preRoll;
     if (this.manual ? duration >= MAX_FRAMES : duration - this.quiet > MAX_FRAMES) {
       return this.valid ? 'too-long' : 'no-speech';
@@ -165,8 +172,10 @@ class Utterance {
     return this.voiced >= 6 && this.noisy < this.voiced * .6;
   }
   get clip() {
-    const end = this.frames.length - (this.manual ? 0 : this.quiet);
-    const start = Math.max(0, end - MAX_FRAMES);
+    // Keep pauses inside a thought but trim trailing silence in either mode.
+    // At the limit trim pre-roll first, never the first spoken frame.
+    const end = this.frames.length - this.quiet;
+    const start = Math.max(0, Math.min(this.preRoll, end - MAX_FRAMES));
     return this.frames.slice(start, Math.min(end + TAIL_FRAMES, start + MAX_FRAMES));
   }
 }
@@ -324,7 +333,7 @@ export class SarvamRecognition {
   }
 
   samples(turn, samples) {
-    if (this.turn !== turn || turn.upload || !samples?.length) return;
+    if (this.turn !== turn || turn.upload || turn.held || !samples?.length) return;
     if (!turn.received) {
       turn.received = true;
       this.watch(turn, 25000, 'no-speech');
@@ -334,9 +343,16 @@ export class SarvamRecognition {
     const started = turn.input.started;
     const outcome = turn.input.push(samples);
     if (outcome === 'done') return this.stop();
+    if (outcome === 'too-long') return this.limit(turn);
     if (outcome) return this.finish(turn, outcome);
     const input = turn.input;
-    if (!started && input.started) this.watch(turn, turn.manual ? 12000 : 12000 + PAUSE_MS, 'too-long');
+    if (!started && input.started) {
+      // Frame counting is authoritative. If audio callbacks stall, rescue the
+      // recorded part for review and release the hardware as a fallback.
+      this.runtime.clearTimeout(turn.timer);
+      turn.timer = this.runtime.setTimeout(() => this.limit(turn),
+        MAX_CLIP_SECONDS * 1000 + (turn.manual ? 0 : PAUSE_MS) + 500);
+    }
     if (input.meterFrames * FRAME_MS >= 100) {
       // Display the recent peak on a dB scale from -60 to -12 dBFS.
       const level = Math.min(1, Math.max(0, (20 * Math.log10(input.meterPeak) + 60) / 48));
@@ -357,10 +373,26 @@ export class SarvamRecognition {
     if (turn.voice) this.onvoicechange?.(false);
   }
 
+  get held() { return Boolean(this.turn?.held); }
+
+  limit(turn) {
+    if (this.turn !== turn || turn.upload || turn.held) return;
+    if (!turn.input?.valid) return this.finish(turn, 'no-speech');
+    turn.reviewOnly = true;
+    if (!turn.manual) return this.stop();
+    // Tap-to-send is an explicit choice. Freeze the clip in memory, turn
+    // the mic off and wait for Send now or End session, without uploading.
+    turn.held = true;
+    this.runtime.clearTimeout(turn.timer);
+    this.release(turn);
+    if (this.turn === turn && turn.held) this.onlimit?.();
+  }
+
   stop() {
     const turn = this.turn;
     if (!turn || turn.upload) return;
     if (!turn.input?.valid) return this.finish(turn, 'no-speech');
+    turn.held = false;
     turn.upload = new this.runtime.AbortController();
     this.release(turn);
     if (this.turn !== turn) return;
@@ -391,6 +423,9 @@ export class SarvamRecognition {
     }
     if (this.turn !== turn) return;
     if (!transcript) return this.finish(turn, 'no-speech');
+    // Even if the captured prefix looks like a complete command or a
+    // confirmation, never send it to the ordinary automatic result path.
+    if (turn.reviewOnly) return this.finish(turn, 'too-long', transcript);
     // The existing turn collector starts an 8s incomplete-speech timer on
     // onspeechstart. Batch recognition only yields an immutable final.
     const final = Object.assign([{ transcript }], { isFinal: true });
@@ -402,7 +437,7 @@ export class SarvamRecognition {
     if (this.turn) this.finish(this.turn, 'aborted');
   }
 
-  finish(turn, error) {
+  finish(turn, error, transcript) {
     if (this.turn !== turn) return;
     this.turn = null;
     this.runtime.clearTimeout(turn.timer);
@@ -410,7 +445,7 @@ export class SarvamRecognition {
     this.release(turn);
     turn.input = null;
     if (error === 'aborted') return;
-    try { if (error) this.onerror?.({ error }); }
+    try { if (error) this.onerror?.(transcript ? { error, transcript } : { error }); }
     finally { this.onend?.(); }
   }
 }

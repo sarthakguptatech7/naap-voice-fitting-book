@@ -36,7 +36,7 @@ function openReader(){
   '<div id="provider-controls" hidden></div>'+
   '<div class="voice"><button id="mic" class="primary"></button><button id="speak"></button><span id="status" role="status"></span></div>'+
   '<p id="warning" role="alert"></p><button type="button" id="speech-fallback" hidden></button><p id="partial"></p>'+
-  '<form id="entry"><label id="label" for="answer"></label><div><input id="answer" maxlength="160" autocomplete="off" enterkeyhint="send"><button class="primary" id="send" type="submit"></button></div></form>'+
+  '<form id="entry"><label id="label" for="answer"></label><div><input id="answer" maxlength="700" autocomplete="off" enterkeyhint="send"><button class="primary" id="send" type="submit"></button></div></form>'+
   '<p id="heard"></p></section>'+
   '<aside><p class="eyebrow" id="ledger"></p><h2 id="score"></h2><div id="rows"></div><div id="counts"></div><div id="returns"></div><div id="trail"></div></aside></div>'+
   '<footer><p id="limits"></p><p id="privacy"></p></footer></main>'+
@@ -61,7 +61,11 @@ function openReader(){
     lang:()=>hi?'hi-IN':'en-IN',
     onTurn:text=>accept(text,'voice'),
     onPartial:text=>{$('partial').textContent=text;},
-    onFailure:reason=>{
+    onFailure:(reason, transcript)=>{
+      if(reason==='too-long' && transcript){
+        if(!$('answer').value.trim())$('answer').value=transcript;
+        else { s={...s,last:transcript,mode:'voice'};transcriptProvider=provider.id; }
+      }
       failure=reason;
       if(reason!=='tts'){s={...s,pending:null,event:'retry'};}
       render();
@@ -161,7 +165,7 @@ function openReader(){
     $('speak').textContent=w('Read aloud','सुनें');
     $('speak').hidden=!window.speechSynthesis;
     const issues={
-      'too-long':['That clip ran past 12 seconds. Nothing was applied. Try one short reading.','12 सेकंड से लंबी क्लिप रद्द हुई। एक बार में एक नाप बोलें।'],
+      'too-long':['Recording reached 28 seconds. Check the text and enter one complete reading.','28 सेकंड पूरे हुए। लिखे शब्द जाँचें और एक पूरा नाप डालें।'],
       limit:['Sarvam’s speech limit was reached. Switch to Browser if available, or type below.','Sarvam की सीमा पूरी हुई। ब्राउज़र चुनें या नीचे लिखें।'],
       'sarvam-failed':['Sarvam couldn’t transcribe that clip. Start the mic to say it again, or type below.','Sarvam आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],
       capture:['No microphone audio. Check the selected mic, close apps using it, and try again in Safari or Chrome.','माइक से आवाज़ नहीं मिली। सही माइक चुनें, दूसरे ऐप बंद करें और Safari या Chrome में फिर कोशिश करें।'],

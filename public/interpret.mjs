@@ -1,0 +1,135 @@
+import { normalize, measurementMentions, parseNumber, unsupportedMeasurementScope } from './core.mjs';
+import { deskCommand, hasDraftDetails } from './workday.mjs';
+
+// A suggestion may clean up spoken grammar. Numbers, fields, customer identity,
+// the decision to start a new order and permission to save stay under local control.
+const blocked = /[?？@<>{}\u0000-\u001f]|https?:|sk[_-]|\d{7}|\d\s*[-–—]\s*\d|(?:^|[^\p{L}\p{M}])(?:cm|cms|centimet\w*|feet|foot|yards?|metre\w*|meter\w*|mm|सेमी|सेंटीमीटर|सेंटीमेटर|फुट|फ़ुट|मीटर|गज|either|or|ya|yaa|या|maybe|perhaps|around|approximately|about|लगभग|शायद|left|right|बाएं|दाएं|बायाँ|दायाँ|नहीं|मत|nahi|nahin|no|not|except|minus|plus|reduce|decrease|increase|shorter|longer|less|more|add|subtract|shorten|lengthen|kam|zyada|jyada|kammi|बढ़ाओ|घटाओ|कम|ज्यादा|ज़्यादा|save|confirm|undo|discard|delete|repeat|copy|edit|show|cancel|previous|last|earlier|old|remove|deliver\w*|tomorrow|today|yesterday|कल|आज|परसों|पक्का|सेव|रद्द|पुराना|पुरानी|पिछला|पिछली|पहले|रिपीट|बदलाव|वापस|दिखाओ|ignore|instruction\w*|prompt|system|json)(?![\p{L}\p{M}])/iu;
+const fresh=/(?:^|[^\p{L}\p{M}])(?:new|naya|nayi|customer|name|naam|order|नया|नई|नाम|ग्राहक|कस्टमर|ऑर्डर)(?![\p{L}\p{M}])/u;
+const suffix=/[\s,।;]+(?:and\s+|और\s+|aur\s+)?(?:notes?|नोट|नोट्स|stitching note)(?:\s+is)?[\s:,-]+(.+)$/iu;
+const trim=s=>s.trim().replace(/[.,।;]+$/u,'').trim();
+const tag=x=>x?.key==='dueDate';
+
+// Parse the numeric spans independently, including spoken quarter inches. The
+// remote response must agree with every field and every value, in speech order.
+export function spokenNumbers(text){
+  const words=[...text.matchAll(/\d+\/\d+|\d*\.\d+|\d+|[¼½¾]|[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*/gu)];
+  const out=[];
+  for(let i=0;i<words.length;i++){
+    const start=words[i].index;
+    for(let j=Math.min(i+6,words.length-1);j>=i;j--){
+      const end=words[j].index+words[j][0].length;
+      const raw=text.slice(start,end);
+      if(/[,;।]/.test(raw))continue;
+      const value=parseNumber(raw);
+      if(!Number.isFinite(value))continue;
+      i=j;
+      // Hindi auxiliary verbs and articles are not independent sizes.
+      if(/^(?:ek|एक|one)$/u.test(raw)&&/^\s+(?:नया|नयी|कुर्ता|kurta|naya|new|ऑर्डर|order)/u.test(text.slice(end)))break;
+      if(/^(?:do|दो)$/u.test(raw)&&/(?:कर|रख|लिख|बना|लगा|करके|करवा|kar|rakh|likh|bana)\s+$/u.test(text.slice(0,start)))break;
+      out.push({start,end,value});break;
+    }
+  }
+  return out;
+}
+function grounded(text,marks){
+  const numbers=spokenNumbers(text);
+  if(!marks.length||numbers.length!==marks.length||marks.length>5||
+      new Set(marks.map(m=>m.key)).size!==marks.length)return null;
+  for(let i=0;i<marks.length;i++){
+    const n=numbers[i],m=marks[i];
+    if(n.value<1 || n.value>100 || !Number.isInteger(n.value*4))return null;
+    if(n.start<(marks[i-1]?.end??0)||n.end>(marks[i+1]?.index??text.length))return null;
+    // An unconsumed extra quantity cannot cross a field label.
+    if(m.index<(numbers[i-1]?.end??0)||m.end>(numbers[i+1]?.start??text.length))return null;
+  }
+  return numbers.map(({value},i)=>({field:marks[i].key,inches:value}));
+}
+
+function attachNote(state,result,note,raw,context){
+  if(!note)return result;
+  if(result.lastIntent!=='draft'||!result.draft)return null;
+  const next=deskCommand(result,'note '+note,null,context);
+  if(next.lastIntent!=='draft'||next.draft?.notes!==note)return null;
+  // One spoken instruction must also undo in one step.
+  next.undoStack=result.undoStack;
+  next.lastTranscript=raw;
+  return next;
+}
+
+export function fitAttempt(state,raw,asked,context){
+  const original=deskCommand(state,raw,asked,context);
+  const base={result:original};
+  if(context.source==='controls'||original.lastIntent!=='clarify'||!raw||raw.length>700||
+    state.pendingChoice||state.pendingCheck||state.pendingAdjustment||original.pendingChoice||
+    original.pendingCheck?.proposed!=null||original.pendingCheck?.multiple)return base;
+  const tail=raw.match(suffix);
+  const note=tail?trim(tail[1]):'';
+  const body=trim(tail?raw.slice(0,tail.index):raw);
+  if(note && (note.length>300||measurementMentions(note).length||/[\r\n<>]/u.test(note)))return base;
+  const tags=measurementMentions(body);
+  if(!tags.some(m=>!tag(m)))return base;
+  if(note){
+    const local=deskCommand(state,body,asked,context);
+    const result=attachNote(state,local,note,raw,context);
+    if(result)return {result};
+  }
+  let text=normalize(body),due='';
+  if(tags.some(tag)){
+    const last=tags.at(-1);
+    if(!tag(last)||tags.filter(tag).length!==1)return base;
+    due=trim(text.slice(last.end));
+    if(!/^(?:tomorrow|today|आज|aaj|\d{4}-\d{2}-\d{2})$/u.test(due))return base;
+    text=trim(text.slice(0,last.index));
+    tags.pop();
+  }
+  if(blocked.test(text)||unsupportedMeasurementScope(text)||/[\+\-]\s*\d|(?:\d|[¼½¾])\s*'|(?:^|\s)(?:note|नोट|notes|basis|body|finished|garment size|date|कल)(?:\s|$)/u.test(text)||
+    /(?:\s|^)(?:and|or|aur|और|या|point|दशमलव|साढ़े|सवा|पौने|by|की|का|of|to|actually|मतलब)$/u.test(text))return base;
+  const expected=grounded(text,tags);
+  if(!expected)return base;
+  const head=trim(text.slice(0,tags[0].index));
+  const existing=state.draft?.customer;
+  const active=hasDraftDetails(state.draft);
+  if((active && fresh.test(text)) || (state.selectedOrderId && !state.draft && !fresh.test(head)))return base;
+  return {result:original,text,resolve(reply){
+    if(!reply||!Array.isArray(reply.fields)||reply.fields.length!==expected.length||
+        !expected.every(({field,inches},i)=>reply.fields[i]?.field===field&&reply.fields[i]?.inches===inches))return original;
+    const customer=normalize(reply.customer);
+    if(customer){
+      if(!/^[\p{L}\p{M}][\p{L}\p{M} ’'-]{0,59}$/u.test(customer)||
+        !(' '+text.replace(/[,!.:]/g,' ')+' ').includes(' '+customer+' ')||
+        measurementMentions(customer).length||spokenNumbers(customer).length||
+        (existing&&normalize(existing)!==customer))return original;
+    }else if(fresh.test(text)||/\b(?:for|ke liye)\b|के लिए/u.test(head))return original;
+    if(!customer && /(?:^|\s)(?:naam|name|customer|नाम|ग्राहक|कस्टमर|के लिए|ke liye)(?:\s|$)/u.test(text))return original;
+    if(!customer&&state.selectedOrderId&&!state.draft)return original;
+    const newJob=!!customer && !active && (!state.draft || !!state.selectedOrderId);
+    const prefix=customer&&!existing?(newJob?'new kurta for ':'customer ')+customer+', ':'';
+    const canonical=prefix+expected.map(v=>v.field+' '+v.inches).join(', ')+(due?', due '+due:'');
+    const candidate=deskCommand(state,canonical,null,context);
+    if(candidate.lastIntent!=='draft'||!candidate.draft||candidate.pendingConfirmation||
+      !expected.every(({field,inches})=>candidate.draft.measurements[field]===inches))return original;
+    if(existing&&candidate.draft.customer!==existing)return original;
+    if(customer&&normalize(candidate.draft.customer)!==customer)return original;
+    candidate.lastTranscript=raw;
+    return attachNote(state,candidate,note,raw,context)??original;
+  }};
+}
+
+// The edge limits model time separately. Allow for the network round trip on mobile.
+export async function requestFit(plan,signal,send=fetch,ms=10500) {
+  const controller=new AbortController(),stop=()=>controller.abort();
+  if(signal.aborted)return plan.result;
+  const timer=setTimeout(stop,ms);
+  signal.addEventListener('abort',stop,{once:true});
+  try{
+    const res=await send('/api/interpret',{method:'POST',mode:'same-origin',redirect:'error',
+      referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},cache:'no-store',
+      body:JSON.stringify({text:plan.text}),signal:controller.signal});
+    if(res.ok){
+      const answer=await res.json();
+      if(!controller.signal.aborted)return plan.resolve(answer);
+    }
+  }catch{/* Keep the local clarification and original words available. */}
+  finally{clearTimeout(timer);signal.removeEventListener('abort',stop);}
+  return plan.result;
+}
