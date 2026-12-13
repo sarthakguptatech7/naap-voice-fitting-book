@@ -11,7 +11,7 @@ export default {
     }
     if(!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405});
     if(pathname==='/health') return Response.json({status:'ok',app:'Naap'});
-    const path=pathname==='/'?'/index.html':pathname==='/demo'?'/demo.html':pathname;
+    const path=publicPage(new URL(request.url));
     if(!Object.hasOwn(ASSETS,path)) return new Response('Not found',{status:404});
     const [mime,text,bytes]=ASSETS[path];
     const headers={
@@ -19,9 +19,13 @@ export default {
       'Permissions-Policy':'camera=(), geolocation=(), microphone=(self)',
       'Referrer-Policy':'same-origin'
     };
+    if (path==='/naap-whatsapp.mjs') {
+      headers['Content-Disposition']='attachment; filename="naap-whatsapp.mjs"';
+      headers['Content-Type']='application/octet-stream';
+    }
     const head=request.method==='HEAD';
     if(!bytes) return new Response(head?null:text,{headers});
-    // Decode only the requested part of the existing Round 2 recording.
+    // Decode only the requested part of each binary asset.
     headers['Accept-Ranges']='bytes';
     const range=request.headers.get('range')?.match(/^bytes=(\d*)-(\d*)$/);
     let start=0,end=bytes-1;
