@@ -7,7 +7,7 @@ export default {
       return fitApi(request,{key:env.OPENROUTER_API_KEY,reserve:env.DB && fitBudget(env.DB)});
     }
     if(pathname==='/api/speech') {
-      return speechApi(request,{key:env.SARVAM_API_KEY,reserve:env.DB && hostedBudget(env.DB)});
+      return speechApi(request,{key:env.SARVAM_API_KEY,elevenKey:env.ELEVENLABS_API_KEY,reserve:env.DB && hostedBudget(env.DB)});
     }
     if(!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405});
     if(pathname==='/health') return Response.json({status:'ok',app:'Naap'});
