@@ -51,7 +51,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
 
   function fail(key, retry = false) {
     pause();
-    if (!retry) active = false;
+    if (!retry) { active = false; provider?.close?.(); }
     turns.cancel();
     onFailure(key);
     resume();
@@ -71,25 +71,31 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
         cancel(watchdog);
         watchdog = schedule(() => { if (mic === input) fail(reason); }, ms);
       };
+      const watchBrowser = () => {
+        if (provider?.sarvam) return;
+        cancel(watchdog);
+        watchdog = schedule(() => {
+          if (mic === input) fail(turns.pending ? 'incomplete' : 'silent');
+        }, 25000);
+      };
       watch(15000, provider?.sarvam ? 'sarvam-failed' : 'other');
       input.onstart = () => {
         if (mic !== input) return;
         cancel(watchdog);
-        if (provider?.sarvam) watch(32000, 'sarvam-failed');
-        else watchdog = schedule(() => {
-          if (mic === input) fail(turns.pending ? 'incomplete' : 'silent');
-        }, 25000);
+        if (provider?.sarvam) watch(42000, 'sarvam-failed');
+        else watchBrowser();
         onStatus('listening');
       };
       if (provider?.sarvam) input.onspeechend = () => {
         if (mic !== input) return;
-        watch(18000, 'sarvam-failed');
+        watch(24000, 'sarvam-failed');
         uploading = true;
         onStatus('transcribing');
       };
-      input.onspeechstart = () => { if (mic === input) turns.speaking(); };
+      input.onspeechstart = () => { if (mic === input) { watchBrowser(); turns.speaking(); } };
       input.onresult = event => {
         if (mic !== input) return;
+        watchBrowser();
         try { turns.accept(event); } catch { fail('incomplete', true); }
       };
       input.onnomatch = () => { if (mic === input) fail('incomplete', true); };
@@ -97,7 +103,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
         if (mic !== input) return;
         const code = event.error;
         if (code === 'not-allowed' || code === 'service-not-allowed') fail('denied');
-        else if (code === 'sarvam-failed') fail('sarvam-failed');
+        else if (['sarvam-failed','too-long','limit'].includes(code)) fail(code);
         else if (code === 'network') fail('network');
         else if (code === 'no-speech') fail(turns.pending ? 'incomplete' : 'silent');
         else fail('other');
@@ -159,14 +165,20 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
     listen();
   }
 
+  function send() {
+    if (!active || !provider?.sarvam || !mic || uploading || reply) return;
+    try { mic.stop(); } catch { fail('sarvam-failed'); }
+  }
+
   function stop() {
     const incomplete = turns.pending || uploading;
     active = false;
     pause();
+    provider?.close?.();
     turns.forget();
     if (incomplete) onFailure('incomplete');
     quiet();
   }
 
-  return { get available() { return available(); }, active: () => active, start, stop, say };
+  return { get available() { return available(); }, active: () => active, start, stop, send, say };
 }

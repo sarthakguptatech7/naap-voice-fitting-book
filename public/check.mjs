@@ -1,7 +1,7 @@
 // A tape reading is an observation, never an instruction to change the book.
 // Store and compare integer quarter-inches on the wire. The URL hash carries
 // the snapshot locally. Checksums catch copying errors, not deliberate edits.
-import { FIELDS, parseInspection, processCommand, seedDemoState } from './core.mjs';
+import { FIELDS, isExplicitConfirmation, measurementKey, parseInspection, processCommand, seedDemoState } from './core.mjs';
 import { referenceFit, displayNumber } from './slip.mjs';
 export const keys=FIELDS.map(f=>f.key);
 const validId=id=>typeof id==='string' && /^N(?:\d{3}|[1-9]\d{3,8})$/.test(id) && id!=='N000';
@@ -88,25 +88,24 @@ export function summary(s){
   const missing=5-observations.length, differences=observations.filter(r=>!r.match).length;
   return {observations,missing,differences,all:missing===0&&differences===0&&!s.pending};
 }
-const names=[/^(?:length|lambai|लंबाई|लम्बाई)$/, /^(?:chest|seena|सीना|छाती)$/, /^(?:waist|kamar|कमर)$/, /^(?:shoulder|kandha|कंधा)$/, /^(?:sleeve|sleeves|aasteen|baju|आस्तीन|बाजू)$/];
 export function checkTurn(s,text,mode='text') {
   const raw=String(text).trim().slice(0,250);
   const cmd=raw.toLowerCase().replace(/[।?!.,]+$/u,'').trim();
   const p={...s,last:raw,mode,counts:{...s.counts,[mode]:s.counts[mode]+1}};
   const fail=event=>({...p,event,pending:null});
   if (!cmd||String(text).length>250) return fail('invalid');
-  if (/^(confirm|confirm reading|पक्का|पुष्टि|पक्का करो|pakka|पुष्टि करें)$/.test(cmd)){
+  if (isExplicitConfirmation(raw) || (cmd==='confirm reading'&&!raw.includes('?'))){
     if (!s.pending) return fail('need');
     const result={...compare(s.check,s.key,s.pending.q),mode:s.pending.mode};
     return {...p,seen:[...s.seen,result],event:'compared',pending:null};
   }
   if (/^(measure again|try again|again|redo|cancel|दोबारा|फिर से|फिर नापो|दोबारा नापो|dobara)$/.test(cmd))return fail('again');
   const target=cmd.replace(/^(?:measure|check|जाँचें|जांचें)\s+/u,'');
-  const chosen=names.findIndex(re=>re.test(target));
-  const next=/^(next|next one|next measurement|अगला|आगे|अगला नाप|agla)$/.test(cmd);
-  if (next||chosen>=0) {
+  const chosen=measurementKey(target);
+  const next=/^(next|next one|next measurement|नेक्स्ट|अगला|आगे|अगला नाप|अगला माप|agla)$/.test(cmd);
+  if (next||chosen) {
     if(s.pending) return {...p,event:'pending'};
-    const key=next?s.check.fields.find(k=>!latest(s,k)&&k!==s.key)||s.check.fields.find(k=>!latest(s,k)):keys[chosen];
+    const key=next?s.check.fields.find(k=>!latest(s,k)&&k!==s.key)||s.check.fields.find(k=>!latest(s,k)):chosen;
     return key?{...p,key,event:'start'}:{...p,event:'end'};
   }
   const {value}=parseInspection(raw,s.key);

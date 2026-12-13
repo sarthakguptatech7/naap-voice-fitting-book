@@ -2,6 +2,8 @@
 const RATE = 16000;
 const FRAME_MS = 20;
 const MAX_FRAMES = 12000 / FRAME_MS;
+const PAUSE_MS = 1300;
+const TAIL_FRAMES = 240 / FRAME_MS;
 
 export function supportsSarvam(runtime = globalThis) {
   return runtime.isSecureContext !== false &&
@@ -16,7 +18,12 @@ if (typeof AudioWorkletProcessor === 'function') {
   registerProcessor('naap-capture', class extends AudioWorkletProcessor {
     buffer = new Float32Array(1024);
     index = 0;
+    constructor() {
+      super();
+      this.port.onmessage = () => { this.stopped = true; };
+    }
     process(inputs) {
+      if (this.stopped) return false;
       const channel = inputs[0]?.[0];
       if (channel) for (const sample of channel) {
         this.buffer[this.index++] = sample;
@@ -69,14 +76,21 @@ function wav(frames, rate) {
 
 class Utterance {
   frames = [];
-  floor = 0.003;
+  floor = 0.001;
+  recent = [];
+  calibrated = false;
+  peak = 0;
+  preRoll = 0;
+  meterPeak = 0;
+  meterFrames = 0;
   voiced = 0;
   noisy = 0;
   quiet = 0;
   started = false;
   position = 0;
-  constructor(rate) {
+  constructor(rate, manual) {
     this.rate = rate;
+    this.manual = manual;
     this.frame = new Float32Array(Math.floor(rate * FRAME_MS / 1000));
   }
   push(samples) {
@@ -101,26 +115,59 @@ class Utterance {
     }
     const mean = sum / frame.length;
     const rms = Math.sqrt(Math.max(0, power / frame.length - mean * mean));
-    const threshold = this.started ? Math.max(.006, 1.8 * this.floor) : Math.max(.01, 3 * this.floor);
+    this.meterFrames++;
+    this.meterPeak = Math.max(this.meterPeak, rms);
+    // A fan may already be running when the mic opens, or switch on as the
+    // user speaks. Learn a steady background below a louder voice. Never
+    // raise the floor just because a command is sustained.
+    // Skip digital silence while hardware wakes up. Keep the first 100 ms
+    // in the pre-roll so a speaker who starts immediately loses no words.
+    if (this.calibrated || this.recent.length || rms > .0001) this.recent.push(rms);
+    if (this.recent.length > 8) this.recent.shift();
+    if (!this.calibrated && this.recent.length === 5) {
+      this.calibrated = true;
+      const low = Math.min(...this.recent), high = Math.max(...this.recent);
+      if (high < low * 1.4) {
+        this.floor = (high + low) / 2;
+        this.voiced = this.noisy = 0;
+      }
+    }
+    if (this.recent.length === 8) {
+      const low = Math.min(...this.recent), high = Math.max(...this.recent);
+      if (high < low * 1.4 && high < this.peak * .6) this.floor = (high + low) / 2;
+    }
+    this.peak = Math.max(this.peak, rms);
+    const threshold = this.started ? Math.max(.0018, 1.6 * this.floor) : Math.max(.003, 2.6 * this.floor);
     this.frames.push(frame);
     if (!this.started && this.frames.length > 18) this.frames.shift(); // 360 ms pre-roll
     if (rms >= threshold) {
       this.voiced++;
       this.quiet = 0;
       if (crossings > .32 * frame.length || clipped > .15 * frame.length) this.noisy++;
-      if (this.voiced >= 3) this.started = true;
+      if (!this.started && this.calibrated && this.voiced >= 3) {
+        this.started = true;
+        this.preRoll = this.frames.length - this.voiced;
+      }
     } else if (!this.started) {
       this.floor = .94 * this.floor + .06 * rms;
       this.voiced = this.noisy = 0;
-    } else if (++this.quiet * FRAME_MS >= 850) {
+    } else if (++this.quiet * FRAME_MS >= PAUSE_MS && !this.manual) {
       return 'done';
     }
-    // A continuous sound with no endpoint may be machinery or an incomplete
-    // command. Never submit a prefix just because a size limit was reached.
-    if (this.frames.length >= MAX_FRAMES) return 'no-speech';
+    // Allow a complete command to end near the limit. Only silence can run
+    // over it. Never submit the beginning of a longer command.
+    const duration = this.frames.length - this.preRoll;
+    if (this.manual ? duration >= MAX_FRAMES : duration - this.quiet > MAX_FRAMES) {
+      return this.valid ? 'too-long' : 'no-speech';
+    }
   }
   get valid() {
     return this.voiced >= 6 && this.noisy < this.voiced * .6;
+  }
+  get clip() {
+    const end = this.frames.length - (this.manual ? 0 : this.quiet);
+    const start = Math.max(0, end - MAX_FRAMES);
+    return this.frames.slice(start, Math.min(end + TAIL_FRAMES, start + MAX_FRAMES));
   }
 }
 
@@ -133,26 +180,58 @@ function stopTracks(stream) {
 
 function releaseMic(turn) {
   const { node, source, stream, context } = turn;
-  if (node?.port) node.port.close();
+  if (node?.port) {
+    node.port.postMessage?.('stop');
+    node.port.onmessage = null;
+    node.port.close();
+  }
   if (node) {
     node.onaudioprocess = node.onprocessorerror = null;
     node.disconnect();
   }
   source?.disconnect();
   stopTracks(stream);
-  if (context) context.close().catch(() => {});
+  if (context && !turn.shared) context.close().catch(() => {});
   turn.node = turn.source = turn.stream = turn.context = null;
 }
 
+// Some phones only unlock an AudioContext on a direct user gesture. Keep
+// that context across automatic restarts, but stop every mic track before
+// uploading or speaking. A new session must start from another tap.
+export function createSarvamSession(runtime = globalThis) {
+  let context, active;
+  function acquire(mic) {
+    if (active !== mic) active?.abort();
+    active = mic;
+    if (!context || context.state === 'closed') {
+      context = new (runtime.AudioContext || runtime.webkitAudioContext)();
+    }
+    return context;
+  }
+  return {
+    create: () => new SarvamRecognition(runtime, acquire),
+    close() {
+      active?.abort();
+      active = null;
+      context?.close().catch(() => {});
+      context = null;
+    }
+  };
+}
+
+const loadedWorklets = new WeakMap();
+
 export class SarvamRecognition {
   lang = 'en-IN';
-  constructor(runtime = globalThis) {
+  manual = false;
+  constructor(runtime = globalThis, acquire) {
     this.runtime = runtime;
+    this.acquire = acquire;
   }
 
   start() {
     if (this.turn) throw new DOMException('Recognition already started', 'InvalidStateError');
-    const turn = this.turn = { lang: this.lang };
+    const turn = this.turn = { lang: this.lang, manual: this.manual, shared: Boolean(this.acquire), voice: false };
     this.listen(turn);
   }
 
@@ -167,9 +246,10 @@ export class SarvamRecognition {
     if (!['hi-IN', 'en-IN'].includes(turn.lang)) return this.finish(turn, 'language-not-supported');
     this.watch(turn, 14000, 'audio-capture');
     try {
-      const context = turn.context = new (env.AudioContext || env.webkitAudioContext)();
+      const context = turn.context = this.acquire
+        ? this.acquire(this) : new (env.AudioContext || env.webkitAudioContext)();
       // Resume inside the tap gesture. A permission prompt can outlive abort().
-      const ready = context.resume();
+      const ready = context.state === 'running' ? undefined : context.resume();
       const permission = env.navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       }).then(stream => {
@@ -181,24 +261,35 @@ export class SarvamRecognition {
       });
       await Promise.all([ready, permission]);
       if (this.turn !== turn) return;
-      turn.input = new Utterance(context.sampleRate);
+      turn.input = new Utterance(context.sampleRate, turn.manual);
       turn.source = context.createMediaStreamSource(turn.stream);
       if (context.audioWorklet && env.AudioWorkletNode) {
-        await context.audioWorklet.addModule(import.meta.url);
-        if (this.turn !== turn) return;
-        turn.node = new env.AudioWorkletNode(context, 'naap-capture', {
-          channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1]
-        });
-        turn.node.port.onmessage = event => this.samples(turn, event.data);
-        turn.node.onprocessorerror = () => this.finish(turn, 'audio-capture');
-      } else {
-        // Older WebKit has no worklets. Only read the input buffer.
+        try {
+          // A processor name can only be registered once per context.
+          if (!loadedWorklets.has(context)) {
+            loadedWorklets.set(context, context.audioWorklet.addModule(import.meta.url));
+          }
+          await loadedWorklets.get(context);
+          if (this.turn !== turn) return;
+          turn.node = new env.AudioWorkletNode(context, 'naap-capture', {
+            channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1]
+          });
+          turn.node.port.onmessage = event => this.samples(turn, event.data);
+          turn.node.onprocessorerror = () => this.finish(turn, 'audio-capture');
+        } catch (error) {
+          if (this.turn !== turn) return;
+          if (!context.createScriptProcessor || turn.node) throw error;
+        }
+      }
+      if (!turn.node) {
+        // Some WebKit versions expose the worklet API but fail to load
+        // its module. Only read the input buffer on the fallback path.
         turn.node = context.createScriptProcessor(1024, 1, 1);
         turn.node.onaudioprocess = event => this.samples(turn, event.inputBuffer.getChannelData(0));
       }
       turn.source.connect(turn.node);
       turn.node.connect(context.destination);
-      this.watch(turn, 15000, 'no-speech');
+      this.watch(turn, 25000, 'no-speech');
       this.onstart?.();
     } catch (error) {
       const denied = ['NotAllowedError', 'SecurityError'].includes(error?.name);
@@ -212,7 +303,26 @@ export class SarvamRecognition {
     const outcome = turn.input.push(samples);
     if (outcome === 'done') return this.stop();
     if (outcome) return this.finish(turn, outcome);
-    if (!started && turn.input.started) this.watch(turn, 12000, 'no-speech');
+    const input = turn.input;
+    if (!started && input.started) this.watch(turn, turn.manual ? 12000 : 12000 + PAUSE_MS, 'too-long');
+    if (input.meterFrames * FRAME_MS >= 100) {
+      // Display the recent peak on a dB scale from -60 to -12 dBFS.
+      const level = Math.min(1, Math.max(0, (20 * Math.log10(input.meterPeak) + 60) / 48));
+      input.meterFrames = input.meterPeak = 0;
+      this.onlevel?.(level);
+    }
+    if (this.turn !== turn || turn.upload) return;
+    if (!turn.voice && input.valid) {
+      turn.voice = true;
+      this.onvoicechange?.(true);
+    }
+  }
+
+  release(turn) {
+    if (!turn.context) return;
+    releaseMic(turn);
+    this.onlevel?.(0);
+    if (turn.voice) this.onvoicechange?.(false);
   }
 
   stop() {
@@ -220,8 +330,9 @@ export class SarvamRecognition {
     if (!turn || turn.upload) return;
     if (!turn.input?.valid) return this.finish(turn, 'no-speech');
     turn.upload = new this.runtime.AbortController();
-    releaseMic(turn);
-    this.watch(turn, 15000, 'sarvam-failed');
+    this.release(turn);
+    if (this.turn !== turn) return;
+    this.watch(turn, 22000, 'sarvam-failed');
     this.onspeechend?.();
     if (this.turn === turn) this.transcribe(turn);
   }
@@ -229,13 +340,14 @@ export class SarvamRecognition {
   async transcribe(turn) {
     let transcript;
     try {
-      const body = wav(turn.input.frames, turn.input.rate);
+      const body = wav(turn.input.clip, turn.input.rate);
       turn.input = null;
       const response = await this.runtime.fetch('/api/speech?lang=' + turn.lang, {
         method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store',
         headers: { 'Content-Type': 'audio/wav' }, body, signal: turn.upload.signal
       });
       if (response.status === 422) return this.finish(turn, 'no-speech');
+      if (response.status === 429) return this.finish(turn, 'limit');
       if (response.status !== 200) return this.finish(turn, 'sarvam-failed');
       const data = await response.json();
       if (!data || 'error' in data || typeof data.transcript !== 'string') {
@@ -263,7 +375,7 @@ export class SarvamRecognition {
     this.turn = null;
     this.runtime.clearTimeout(turn.timer);
     if (error) turn.upload?.abort();
-    releaseMic(turn);
+    this.release(turn);
     turn.input = null;
     if (error === 'aborted') return;
     try { if (error) this.onerror?.({ error }); }

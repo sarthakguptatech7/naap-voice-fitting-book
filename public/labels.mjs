@@ -1,4 +1,10 @@
 const labels = {
+  checkingProvider:['Checking voice input…','आवाज़ की सुविधा जाँच रहे हैं…'],
+  micLimit:['Sarvam’s speech limit was reached. Switch to Browser if available, or type below.','Sarvam की सीमा पूरी हुई। ब्राउज़र चुनें या नीचे लिखें।'],
+  micTooLong:['That clip ran past 12 seconds. Nothing was applied. Give one short measurement at a time.','12 सेकंड से लंबी क्लिप रद्द हुई। एक बार में एक नाप बोलें।'],
+  micSilent:['No clear speech came through. Move closer and try “Tap to send” if available.','आवाज़ साफ़ नहीं मिली। माइक के पास बोलें और हो सके तो “बटन दबाकर” चुनें।'],
+  micMissing:['The microphone stopped. Close other apps using it, then start again in Safari or Chrome.','माइक रुक गया। माइक इस्तेमाल करने वाले दूसरे ऐप बंद करके Safari या Chrome में फिर कोशिश करें।'],
+  micBlocked:['Allow the microphone in site settings. If you opened this inside another app, try Safari or Chrome.','साइट सेटिंग में माइक की अनुमति दें। लिंक किसी ऐप में खोला है तो Safari या Chrome में खोलें।'],
   transcribing:['Sarvam is transcribing… Mic paused','Sarvam आवाज़ लिख रहा है… माइक रुका है'],
   checkingSpeech:['Checking your words… Mic paused','निर्देश जाँच रहे हैं… माइक रुका है'],
   sarvamFailed:['Sarvam couldn’t transcribe that clip. Start the mic to say it again, or type below.','Sarvam आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],

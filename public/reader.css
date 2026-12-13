@@ -82,3 +82,11 @@ dialog::backdrop{background:#173b34a8}
 #speech-provider:focus-visible{outline:3px solid #b37c29;outline-offset:2px}
 #provider-note{margin:6px 0 0;color:var(--quiet);font-size:.875rem}
 #speech-fallback{border-color:var(--ink)}
+#provider-controls #send-options{margin-top:8px}
+#send-mode{width:min(11rem,65%);min-height:44px;padding:6px 12px;border:1px solid #a4b7a9;border-radius:7px;background:white;color:var(--ink);font:inherit;font-size:1rem}
+#send-mode:focus-visible{outline:3px solid #b37c29;outline-offset:2px}
+#turn-controls{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:10px 0}
+#pickup{display:flex;flex:1;min-width:0;align-items:center;gap:8px}
+#pickup progress{min-width:32px;width:100%;max-width:180px;accent-color:var(--rust);height:12px}
+#clip-clock{white-space:nowrap;font-size:.87rem;font-variant-numeric:tabular-nums}
+#end-voice{margin-left:auto;flex-shrink:0}

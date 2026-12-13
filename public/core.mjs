@@ -8,14 +8,16 @@ export const FIELDS = Object.freeze([
 ]);
 
 const ALIASES = {
-  length: ['length', 'lambai', 'lambaai', 'लंबाई', 'लम्बाई', 'लंबाइ', 'लेंथ'],
+  length: ['length', 'lambai', 'lambaai', 'लंबाई', 'लम्बाई', 'लंबाइ', 'लेंथ', 'लेंग्थ'],
   chest: ['chest', 'seena', 'sina', 'सीना', 'छाती', 'चेस्ट'],
   waist: ['waist', 'kamar', 'कमर', 'वेस्ट'],
-  shoulder: ['shoulder', 'shoulders', 'shoulder width', 'kandha', 'kandhe', 'कंधा', 'कंधे', 'कन्धा', 'कन्धे', 'शोल्डर'],
+  shoulder: ['shoulder', 'shoulders', 'shoulder width', 'kandha', 'kandhe', 'कंधा', 'कंधे', 'कन्धा', 'कन्धे', 'शोल्डर', 'शोल्डर्स'],
   sleeve: ['sleeve', 'sleeves', 'sleeve length', 'sleeves length', 'aasteen', 'asteen', 'aastin', 'astin',
     'baju', 'baaju', 'bazu', 'baazu', 'आस्तीन', 'आस्तिन', 'बाजू', 'बाज़ू', 'बांह', 'बाँह', 'स्लीव', 'स्लीव्स',
     'आस्तीन की लंबाई', 'आस्तीन की लम्बाई', 'बाजू की लंबाई', 'बाजू की लम्बाई', 'स्लीव लेंथ',
-    'aasteen ki lambai', 'baju ki lambai', 'baaju ki lambai'],
+    'स्लीव की लंबाई', 'स्लीव की लम्बाई', 'स्लीव length', 'sleeve की लंबाई', 'sleeve की लम्बाई',
+    'आस्तीन की length', 'बाँह की लंबाई', 'बांह की लंबाई', 'बाज़ू की लंबाई',
+    'aasteen ki lambai', 'asteen ki lambai', 'baju ki lambai', 'baaju ki lambai', 'sleeve ki lambai'],
   dueDate: ['due date', 'delivery date', 'due', 'delivery', 'डिलीवरी तारीख', 'डिलीवरी', 'तारीख'],
 };
 
@@ -95,6 +97,10 @@ function integerWords(text) {
 export function parseNumber(input) {
   let text = normalize(input);
   text = text.replace(/¼/g, ' 1/4').replace(/½/g, ' 1/2').replace(/¾/g, ' 3/4')
+    .replace(/(\d)\s*[/⁄]\s*(?=\d)/gu, '$1/')
+    .replace(/^(साढ़े|साढे|सवा|पौने)(?=\d)/u, '$1 ')
+    .replace(/(?:^|\s)हाफ़?$/u, ' half').replace(/(?:^|\s)क्वार्टर$/u, ' quarter')
+    .replace(/\bone-(half|quarter)\b/gu, 'one $1')
     .replace(/\s+/g, ' ').trim()
     .replace(/^(?:one|1)[ -]fourth$/u, 'quarter')
     .replace(/^(?:एक |ek )?(?:पाव|पौआ|paav|pav)$/u, 'quarter')
@@ -121,9 +127,9 @@ export function parseNumber(input) {
   if (match) { const base = integerWords(match[1]); return base === null ? null : base + .25; }
   match = text.match(/^(?:पौने|paune|pauney)\s+(.+)$/u);
   if (match) { const base = integerWords(match[1]); return base === null || base < 1 ? null : base - .25; }
-  match = text.match(/^(.+?)\s+(?:and|और)\s+(?:a\s+)?(half|quarter|three quarters|आधा|आधी|चौथाई)$/u);
+  match = text.match(/^(.+?)\s+(?:and|और|aur)\s+(?:a\s+)?(half|quarter|three quarters|आधा|आधी|चौथाई|aadha|adha|aadhi|chauthai)$/u);
   if (match) { const base = integerWords(match[1]); const fraction = fractions[match[2]]; return base === null ? null : base + fraction; }
-  match = text.match(/^(.+?)\s+(?:point|decimal|दशमलव|पॉइंट|पॉइण्ट)\s+(.+)$/u);
+  match = text.match(/^(.+?)\s+(?:point|decimal|दशमलव|पॉइंट|पॉइण्ट|पॉइन्ट|प्वाइंट|प्वॉइंट)\s+(.+)$/u);
   if (match) {
     const whole = integerWords(match[1]);
     if (whole === null) return null;
@@ -284,23 +290,33 @@ function validCustomer(raw) {
   const text = trimClause(raw).replace(/^(?:named|name is|का नाम|नाम)\s+/u, '');
   if (!text || text.length > 60 || !/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u.test(text)) return null;
   if (/\b(?:order|kurta|new|please|customer|shirt|trouser|pants)\b/u.test(text) || /(?:कुर्ता|नया|ग्राहक)/u.test(text)) return null;
+  // Do not store an unfinished "for …" or another instruction as the name.
+  if (/(?:^|\s)(?:for|and|save|confirm|banao|karo|के|लिए|और|बनाओ|करो|सेव|पक्का|फॉर|कृपया)(?:\s|$)/u.test(text)) return null;
+  if (/^(?:name|named|is|grahak|नाम|है|का नाम)$/u.test(text) || /(?:^|\s)(?:ke liye|aur|with)$/u.test(text)) return null;
   return text.replace(/(^|[\s'-])([a-z])/g, (_, space, letter) => space + letter.toUpperCase());
 }
 
+const politeRequest = text => trimClause(text.replace(/^(?:please|कृपया|प्लीज़?)[,\s]+/u, '')
+  .replace(/[,\s]+(?:please|प्लीज़?)$/u, ''));
+
 function parseHead(raw) {
-  const text = trimClause(raw);
-  if (!text) return {};
+  const text = politeRequest(trimClause(raw));
+  if (!text || /^(?:please|कृपया|प्लीज़?)$/u.test(text)) return {};
   if (/^(?:(?:can|could) you )?(?:please\s+)?(?:correct|change|update|set|make|बदलो|बदलें|सुधारो|ठीक करो)(?: the)?$/u.test(text)) return {};
   if (/^(?:(?:please )?(?:increase|add|lengthen)(?: the)?|बढ़ाओ|बढाओ|badhao)$/u.test(text)) return { delta: 1 };
   if (/^(?:(?:please )?(?:decrease|reduce|subtract|shorten)(?: the)?|घटाओ|ghatao)$/u.test(text)) return { delta: -1 };
-  let match = text.match(/^(?:(?:start|create|make|add|शुरू करो)\s+)?(?:a\s+)?(?:new|naya|nayi|नया|नई|नयी)\s+(?:kurta(?:\s+order)?|order|job|कुर्ता|ऑर्डर|आर्डर)\s*(?:(?:for|customer|grahak|ग्राहक)\s+)?(.*)$/u);
+  // A creation verb belongs only to a new job, never to a measurement or note.
+  const request = text.replace(/\s+(?:बनाओ|बना दो|बना दीजिए|शुरू करो|banao|bana do)$/u, '');
+  let match = request.match(/^(?:(?:start|create|make|add|शुरू करो)\s+)?(?:(?:a|एक|ek)\s+)?(?:new|naya|nayi|नया|नई|नयी|न्यू)\s+(?:kurta(?:\s+order)?|order|job|कुर्ता|ऑर्डर|आर्डर)(?=$|[\s,:.])\s*(.*)$/u);
   if (match) {
-    const name = trimClause(match[1]);
-    if (!name) return { newOrder: true, customer: '' };
+    const tail = trimClause(match[1]);
+    if (!tail) return { newOrder: true, customer: '' };
+    const name = tail.replace(/^(?:for|customer|grahak|ग्राहक|फॉर|बनाओ|banao)\s+/u, '')
+      .replace(/\s+(?:ke liye|के लिए)$/u, '');
     const customer = validCustomer(name);
     return customer ? { newOrder: true, customer } : { error: 'Please state only the customer name after “new kurta for”.' };
   }
-  match = text.match(/^(.+?)\s+(?:ke liye|ka|ki|के लिए|का|की)\s+(?:(?:ek|एक)\s+)?(?:naya|nayi|नया|नई|नयी)\s+(?:kurta|कुर्ता|order|ऑर्डर|आर्डर)$/u);
+  match = request.match(/^(.+?)\s+(?:ke liye|ka|ki|के लिए|का|की)\s+(?:(?:ek|एक)\s+)?(?:naya|nayi|नया|नई|नयी|new|न्यू)\s+(?:kurta|कुर्ता|order|ऑर्डर|आर्डर)$/u);
   if (match) {
     const customer = validCustomer(match[1]);
     return customer ? { newOrder: true, customer } : { error: 'Please say a clear customer name.' };
@@ -313,11 +329,18 @@ function parseHead(raw) {
   return { error: `I could not understand “${text}”. Try “new kurta for Ravi”, “chest 38.5”, “read back” or “show Ravi”.` };
 }
 
+const fieldLookup = new Map(Object.entries(ALIASES).flatMap(([key, values]) => values.map(value => [value, key])));
+const fieldPattern = [...fieldLookup.keys()].sort((a, b) => b.length - a.length)
+  .map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+// Speech providers sometimes join a field and a digit, e.g. "सीना38".
+const fieldMarker = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${fieldPattern})(?![\\p{L}\\p{M}])`, 'gu');
 function markers(text) {
-  const lookup = new Map(Object.entries(ALIASES).flatMap(([key, values]) => values.map(value => [value, key])));
-  const pattern = [...lookup.keys()].sort((a, b) => b.length - a.length).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const regex = new RegExp(`(?<![\\p{L}\\p{N}])(${pattern})(?![\\p{L}\\p{N}])`, 'gu');
-  return [...text.matchAll(regex)].map(match => ({ key: lookup.get(match[1]), index: match.index, end: match.index + match[0].length }));
+  return [...text.matchAll(fieldMarker)].map(match => ({ key: fieldLookup.get(match[1]), index: match.index, end: match.index + match[0].length }));
+}
+
+export function measurementKey(input) {
+  const key = fieldLookup.get(trimClause(normalize(input)));
+  return key === 'dueDate' ? undefined : key;
 }
 
 // A verification reads one actual tape value. It has no edit grammar, no
@@ -333,10 +356,10 @@ export function parseInspection(input, fieldKey) {
     const mark = found[0];
     if (found.length !== 1 || mark.key !== fieldKey ||
         !/^(?:(?:the )?(?:actual |measured )?)$/u.test(text.slice(0, mark.index))) return { error };
-    text = trimClause(text.slice(mark.end)).replace(/^(?:is|measures|का नाप|है|hai|ka naap)\s+/u, '');
+    text = trimClause(text.slice(mark.end)).replace(/^(?:is|measures|का नाप|का माप|है|hai|ka naap|ka maap)\s+/u, '');
   }
   text = text.replace(/\s+(?:है|hai)$/u, '')
-    .replace(/\s+(?:inches?|इंच)(?=\s+(?:and|और|aur)\s+)/u, '')
+    .replace(/\s+(?:inch(?:es)?|इंच)(?=\s+(?:and|और|aur)\s+)/u, '')
     .replace(/(?:\s*(?:″|"|इंच)|(?:\s+|(?<=\d))(?:in|inch|inches))$/u, '').trim();
   // No alternate values, sign, range or trailing instructions. Keep lexical
   // hyphens in numbers such as twenty-two but never strip a numeric sign.
@@ -366,11 +389,14 @@ function askCheck(state, check) {
 
 function removeMeasurementGrammar(raw) {
   let text = trimClause(raw);
+  text = text.replace(/(?<=\d)(?:in(?:ch(?:es)?)?)(?=\s|$)|\s+in$/gu, ' ')
+    .replace(/^(?:का नाप|का माप|ka naap|ka maap)\s+/u, '')
+    .replace(/\s+(?:(?:की|का|ki|ka)\s+)?(?:कर दो|कर दें|कर दीजिए|कर देना|करो|रख दो|रख दें|रखिए|रखना|बनाओ|kar do|kar dena|karo|rakh do|rakhna)$/u, '');
   text = text.replace(/\b(?:of\s+)?(?:an|a)\s+inch(?:es)?\b/gu, ' ');
   text = text.replace(/\b(?:inches|inch)\b/gu, ' ').replace(/इंच/gu, ' ');
   text = text.replace(/(?:″|")$/u, '').trim();
   text = text.replace(/^(?:(?:is|at|equals|to|by|of|it|the|measurement|ko|ka|ki|hai|है|को|का|की|में|से|करो|करें|रखो|रखें|कर|रख|बनाओ)\s+)+/u, '');
-  text = text.replace(/(?:\s+(?:is|it|please|and|aur|और|kar|karo|karen|rakho|rakhen|hai|kardo|kar do|rakh do|करो|करें|कर|रखो|रखें|है|कर दो|रख दो|चाहिए|हो))+$/u, '');
+  text = text.replace(/(?:\s+(?:is|it|please|kar|karo|karen|rakho|rakhen|hai|kardo|kar do|rakh do|करो|करें|कर|रखो|रखें|है|कर दो|रख दो|चाहिए|हो))+$/u, '');
   return trimClause(text).replace(/\s+/g, ' ');
 }
 
@@ -391,7 +417,9 @@ function parseMeasurement(raw, previous, globalDelta) {
 }
 
 function parseSingleMeasurement(raw, previous, globalDelta, correctedDirection = 0) {
-  let text = trimClause(raw);
+  let text = trimClause(raw).replace(/(\d|half|quarter|quarters)-inch(?:es)?\b/gu, '$1 inch')
+    .replace(/(?:^|\s)(?:बढ़ा|बढा|badha|badhaa)\s+(?:दो|दें|दीजिए|देना|do|dena)(?=\s|$)/gu, ' बढ़ाओ ')
+    .replace(/(?:^|\s)(?:घटा|ghata)\s+(?:दो|दें|दीजिए|देना|do|dena)(?=\s|$)/gu, ' घटाओ ').trim();
   if (/(?:\b(?:or|maybe|perhaps|about|around|approximately|approx)\b|(?:^|\s)(?:या|लगभग|शायद)(?:\s|$))/u.test(text)) return { error: 'The measurement is uncertain. Please give one exact value.' };
   if (/[<>]|\d\s*[-–]\s*\d/u.test(text)) return { error: 'Please give one exact measurement, not a range.' };
   if (/\b(?:not|nahi|nahin|no)\b|नहीं|नहि/u.test(text)) {
@@ -529,17 +557,19 @@ function spellingKey(name) {
 
 function orderNumber(query) {
   const name = trimClause(normalize(query));
-  const id = name.replace(/^(?:order|job|ऑर्डर|आर्डर|काम)\s+/u, '').replace(/^(?:number|नंबर|no\.?)\s+/u, '');
+  const id = name.replace(/^(?:order|job|ऑर्डर|आर्डर|काम)\s+/u, '').replace(/^(?:number|नंबर|नम्बर|no\.?)\s+/u, '');
   const digits = id.match(/^#?(?:n|एन)?\s*(\d+(?:\s+\d+)*)$/u);
   if (digits) return Number(digits[1].replace(/\s/g, ''));
   // Without an order prefix words such as “Do” can be a customer's name.
   if (name === id && !/^(?:n|एन)\s+/u.test(id)) return null;
   const words = id.replace(/^(?:n|एन)\s+/u, '').replace(/^(?:(?:zero|शून्य|जीरो|ज़ीरो)\s+)+/u, '');
-  return integerWords(words);
+  // English order numbers can be returned in Devanagari. Scope these to
+  // explicit identifiers so a name is never interpreted as an order number.
+  return integerWords(words.replace(/^वन$/u, 'one').replace(/^टू$/u, 'two').replace(/^थ्री$/u, 'three'));
 }
 
 function findOrder(state, query) {
-  const name = trimClause(normalize(query)).replace(/\s+(?:ka|ki|के|का|की)\s+(?:kurta|order|job|कुर्ता|ऑर्डर)$/u, '').replace(/\s+(?:kurta|कुर्ता)$/u, '');
+  const name = trimClause(normalize(query)).replace(/\s+(?:ka|ki|के|का|की)\s+(?:kurta|order|job|कुर्ता|ऑर्डर|naap|maap|नाप|माप)$/u, '').replace(/\s+(?:kurta|कुर्ता)$/u, '');
   const id = orderNumber(name);
   if (id !== null) return { matches: state.orders.filter(order => Number(order.id.slice(1)) === id), suggested: false };
   const key = spellingKey(name);
@@ -615,9 +645,11 @@ function openOrder(state, query, action, context) {
 }
 
 function repeatQuery(text) {
-  const raw = text.replace(/^(?:please|कृपया)\s+/u, '');
+  const raw = politeRequest(text);
   if (/^(?:repeat this(?: order| fit)?|repeat selected|same fit(?:,)? new kurta|new kurta (?:with|using) (?:the )?same (?:fit|measurements)|इसी नाप से नया कुर्ता|isi naap se naya kurta)$/u.test(raw)) return '';
   const patterns = [
+    /^(?:repeat|रिपीट) ((?:order|ऑर्डर|आर्डर) .+?)(?: (?:करो|कर दो|karo|kar do))?$/u,
+    /^((?:order|ऑर्डर|आर्डर) .+?) (?:repeat|रिपीट) (?:करो|कर दो|karo|kar do)$/u,
     /^(?:repeat|copy)(?: (?:the )?(?:fit|measurements|kurta))?(?: from| for)? (.+)$/u,
     /^(?:(?:make|start|create) (?:a )?)?new (?:kurta|order) (?:from|using|based on) (.+)$/u,
     /^(?:new kurta for|another kurta for) (.+?)[, ]+(?:same fit|same measurements|(?:using|with) (?:the )?(?:last|previous|same) (?:fit|measurements))$/u,
@@ -631,6 +663,19 @@ function repeatQuery(text) {
     if (match) return trimClause(match[1]);
   }
   return null;
+}
+
+// The tape check and fitting book accept the same explicit confirmation
+// words. A bare yes, a question, or a second instruction is not consent.
+export function isExplicitConfirmation(input) {
+  if (String(input).includes('?')) return false;
+  const command = politeRequest(trimClause(normalize(input)));
+  return /^(?:confirm|कंफ़?र्म|कन्फ़?र्म|पक्का|pakka|पुष्टि)(?: (?:करो|करें|कर दो|karo|kar do))?$/u.test(command);
+}
+
+function saveRequest(words) {
+  const request = politeRequest(words).replace(/^(?:yes|हाँ|हां|haan|han|सब ठीक है|sab theek hai|sahi hai) /u, '');
+  return isExplicitConfirmation(request) || /^(?:confirm save|save (?:order|job|it)|(?:save|सेव)(?: (?:करो|करें|कर दो|karo|kar do))?)$/u.test(request);
 }
 
 /** Process one finite command atomically. The input state is never mutated. */
@@ -688,7 +733,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     // Bare "yes" and unrelated measurements must never select a customer.
     const newRequest = /^(?:show|find|open|retrieve|edit|repeat|copy|new|नया|दिखाओ|खोलो|सुधारो|undo|वापस)\s/u.test(text)
       || /\s+(?:दिखाओ|dikhao|खोलो|नया कुर्ता|naya kurta)$/u.test(text) || repeatQuery(text) !== null;
-    if (!newRequest) return selectChoice(state, pendingChoice, commandWords, context);
+    if (!newRequest) return selectChoice(state, pendingChoice, text, context);
   }
 
   if (/^(?:undo|undo last|undo last change|go back|वापस|पिछला बदलाव हटाओ|पिछला बदलाव वापस(?: करो)?|pichh?la badlav wapas(?: karo)?|wapas)$/u.test(commandWords)) {
@@ -714,13 +759,16 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     log(state, 'discard', {}, context);
     return state;
   }
-  if (/^(?:read back|readback|review|review draft|read it|read it back|read measurements|सुनाओ|नाप सुनाओ|पढ़ो|(?:नाप )?पढ़ ?कर सुनाओ|(?:naap |nap )?padh? ?kar sunao|naap sunao|sunao)$/u.test(commandWords)) {
+  const request = politeRequest(commandWords);
+  if (/^(?:read back(?: (?:the |my )?measurements)?|readback|review|review draft|read it(?: back)?|read (?:the |my )?measurements(?: back)?|रीड बैक|रीडबैक)$/u.test(request)
+      || /^(?:पढ़ो|(?:(?:नाप|माप|naap|nap|maap) )?(?:(?:पढ़ ?(?:कर|के)|padh? ?(?:kar|ke)) )?(?:सुनाओ|sunao))$/u.test(request)) {
     if (state.draft) return review(state);
     state.message = readback(state);
     state.lastIntent = 'readback';
     return state;
   }
-  if (context.source === 'voice' && /^(?:yes|haan|han|हाँ|हां|सब ठीक है|sab theek hai|sahi hai)$/u.test(commandWords)) {
+  const agreement = /^(?:yes|haan|han|हाँ|हां|सब ठीक है|sab theek hai|sahi hai)$/u.test(commandWords);
+  if (context.source === 'voice' && (agreement || /^(?:जी (?:हाँ|हां)|ji haan)$/u.test(commandWords))) {
     if (state.pendingConfirmation && state.draft) {
       state.lastIntent = 'review';
       state.message = 'To save this reviewed fitting, say “confirm”, “save it” or “पक्का”.';
@@ -728,7 +776,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     }
     return refuse(state, 'Please review the fitting first. Say “read back”.');
   }
-  if (/^(?:confirm|confirm save|save|save order|save job|save it|save karo|save kar do|yes|yes save|(?:haan|han)(?: pakka| save karo| save kar do)?|(?:हाँ|हां)(?: पक्का| सेव करो| सेव कर दो)?|सेव करो|सेव कर दो|सेव|पक्का|pakka|सब ठीक है(?: सेव करो)?|sab theek hai(?: save karo)?|sahi hai(?: save karo)?)$/u.test(commandWords)) return commit(state, context);
+  if (!raw.includes('?') && (agreement || saveRequest(commandWords))) return commit(state, context);
   if (/^(?:show jobs|show orders|list jobs|list orders|all jobs|सभी काम|सभी ऑर्डर|सारे ऑर्डर|saare order|sab order|काम दिखाओ)$/u.test(text)) {
     state.message = state.orders.length ? `${state.orders.length} confirmed ${state.orders.length === 1 ? 'job' : 'jobs'}. ${state.orders.map(order => `${order.id}: ${order.customer}, ${order.status}${order.dueDate ? `, due ${order.dueDate}` : ''}`).join('. ')}` : 'No confirmed jobs yet.';
     state.lastIntent = 'list';
@@ -839,7 +887,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     && /\b(?:left|right|baaya|daaya|baaye|daaye|baayan|daayan)\b|(?:^|\s)(?:बायाँ|बायां|बायें|बाएं|बायीं|बाईं|बाया|दायाँ|दायां|दायें|दाएं|दायीं|दाईं|दाया|दाहिना|दाहिनी)(?:\s|$)/u.test(text)) {
     return refuse(state, 'This kurta template has one sleeve and one shoulder value, not separate left/right measurements. Please state one shared value, or keep an asymmetry note; nothing was changed.');
   }
-  const head = parseHead(found.length ? text.slice(0, found[0].index) : text);
+  const head = parseHead(found.length ? trimClause(text.slice(0, found[0].index)).replace(/\s+(?:with|and|aur|और)$/u, '') : text);
   if (head.error) return refuse(state, head.error);
   if (head.delta && found.filter(marker => marker.key !== 'dueDate').length > 1) {
     return refuse(state, 'Please say a separate direction for each measurement.');
@@ -856,7 +904,10 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   let check;
   for (let i = 0; i < found.length; i += 1) {
     const marker = found[i];
-    const clause = text.slice(marker.end, found[i + 1]?.index ?? text.length);
+    const next = found[i + 1];
+    let clause = text.slice(marker.end, next?.index ?? text.length);
+    // A trailing conjunction alone can be a clipped fraction ("22 and …").
+    if (next) clause = trimClause(clause).replace(/\s+(?:and|aur|और)$/u, '');
     if (seen.has(marker.key)) { problems.push(`You named ${marker.key === 'dueDate' ? 'the due date' : marker.key} more than once. Say its final value once.`); continue; }
     seen.add(marker.key);
     if (marker.key === 'dueDate') {

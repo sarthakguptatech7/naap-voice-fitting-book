@@ -15,7 +15,11 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const provider = speechProvider({
   words,
   onChange() { voiceErrorKey = ''; stopVoice(); },
-  onReady: renderSpeech
+  onEnd: () => stopVoice(),
+  onReady() {
+    renderSpeech();
+    if(!provider.available) $('command-details').open=true;
+  }
 });
 let transcriptProvider = '';
 const hasSynthesis = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
@@ -443,7 +447,7 @@ function runCommand(text,source='text',{speak=false}={}) {
 
 function renderSpeech() {
   const hasRecognition = provider.available;
-  provider.render(voiceErrorKey === 'sarvamFailed');
+  provider.render(['sarvamFailed','micSilent','micMissing','micNetwork','micLimit'].includes(voiceErrorKey));
   $('browser-privacy').hidden = provider.enabled;
   const active=sessionWanted;
   $('voice-reply').hidden = !active && !['trailing','repeated'].includes(customFeedback);
@@ -452,11 +456,13 @@ function renderSpeech() {
   $('mic-button').classList.toggle('is-speaking',speaking);
   $('mic-button').classList.toggle('is-listening',speechStatus === 'listening');
   $('mic-button').setAttribute('aria-pressed',String(active));
-  $('mic-button').disabled = !hasRecognition || crossTabConflict;
+  $('mic-button').disabled = !hasRecognition || crossTabConflict || provider.checking;
   $('mic-label').textContent = t(!hasRecognition?'voiceUnavailable':active?'stopSession':'startSession');
   $('mic-detail').textContent = t(!hasRecognition?'useText':speaking?'replyDetail':active?'stopDetail':'micDetail');
   const labelKey = !hasRecognition ? 'unsupported' : speechStatus === 'idle' ? 'micReady' : speechStatus;
-  $('mic-status').textContent=t(labelKey);
+  $('mic-status').textContent=provider.checking ? t('checkingProvider') : t(labelKey);
+  provider.paint({active, status:speechStatus, button:$('mic-button'), label:$('mic-label'),
+    hint:$('mic-detail'), message:$('mic-status')});
   $('mic-state-dot').className=`mic-state-dot ${voiceErrorKey?'error':speechStatus==='listening'?'listening':speaking?'speaking':''}`;
   $('voice-error').hidden=!voiceErrorKey;
   if(voiceErrorKey) $('voice-error').textContent=t(voiceErrorKey);
@@ -487,10 +493,27 @@ function beginListening() {
     clearTimeout(startWatch);
     startWatch=setTimeout(()=>{if(instance===recognition) micFailure(serviceError);}, ms);
   };
+  // Some browser recognizers emit no-speech or go quiet without firing
+  // onend. Retire that instance before one bounded retry.
+  const quietBrowser=()=>{
+    if(instance!==recognition) return;
+    if(turns.pending || silenceRestarts>=1) return micFailure(turns.pending?'trailing':'micSilent');
+    ++silenceRestarts;
+    clearTimeout(startWatch);
+    recognition=null;
+    listening=starting=false;
+    try{instance.abort();}catch{}
+    restartListening();
+  };
+  const browserWatch=()=>{
+    if(provider.sarvam) return;
+    clearTimeout(startWatch);
+    startWatch=setTimeout(quietBrowser,25000);
+  };
   instance.onstart=()=>{
     if(instance!==recognition || !sessionWanted || speaking){try{instance.abort();}catch{}return;}
     clearTimeout(startWatch);
-    if(provider.sarvam) watch(32000);
+    if(provider.sarvam) watch(42000); else browserWatch();
     starting=false;listening=true;speechStatus='listening';renderSpeech();
   };
   turns.begin();
@@ -498,22 +521,23 @@ function beginListening() {
   watch(15000);
   if(provider.sarvam) instance.onspeechend=()=>{
     if(instance!==recognition || !sessionWanted || speaking) return;
-    watch(18000);
+    watch(24000);
     listening=false;speechStatus='transcribing';renderSpeech();
   };
-  instance.onspeechstart=()=>{ if(instance===recognition) turns.speaking(); };
+  instance.onspeechstart=()=>{ if(instance===recognition){ browserWatch(); turns.speaking(); } };
   instance.onresult=event=>{
     if(instance!==recognition || !sessionWanted || speaking) return;
+    browserWatch();
     gotInput=true;
     emptyStarts=0;
     silenceRestarts=0;
     turns.accept(event);
   };
   instance.onerror=event=>{
-    if(instance!==recognition || event.error==='aborted' || speaking) return;
+    if(instance!==recognition || speaking) return;
     starting=false;listening=false;
-    if(event.error==='no-speech' && !provider.sarvam && sessionWanted && silenceRestarts<1) {silenceRestarts++;return;}
-    const errors={'not-allowed':'micBlocked','service-not-allowed':'micBlocked','audio-capture':'micMissing','network':'micNetwork','no-speech':'micSilent','language-not-supported':'micLanguage'};
+    if(['no-speech','aborted'].includes(event.error) && !provider.sarvam && sessionWanted) return quietBrowser();
+    const errors={'too-long':'micTooLong','limit':'micLimit','not-allowed':'micBlocked','service-not-allowed':'micBlocked','audio-capture':'micMissing','network':'micNetwork','no-speech':'micSilent','language-not-supported':'micLanguage'};
     micFailure(event.error==='sarvam-failed' ? 'sarvamFailed' : errors[event.error] || serviceError);
   };
   instance.onend=()=>{
@@ -551,6 +575,7 @@ function stopVoice({cancelSpeech=true}={}) {
   const previous=recognition;
   recognition=null;
   try{previous?.abort();}catch{}
+  provider.close();
   if(cancelSpeech){
     speechEpoch++;clearTimeout(speechTimer);speaking=false;
     if(hasSynthesis) speechSynthesis.cancel();
@@ -741,7 +766,7 @@ makeMeasurementRows();
 translateInterface();
 render();
 provider.probe();
-if(!provider.available) $('command-details').open=true;
+if(!provider.available && !provider.checking) $('command-details').open=true;
 
 $('lang-en').addEventListener('click',()=>changeLanguage('en'));
 $('lang-hi').addEventListener('click',()=>changeLanguage('hi'));
@@ -754,7 +779,18 @@ $('auto-readback').addEventListener('change',event=>{
   }
 });
 $('mic-button').addEventListener('click',()=>{
-  if(sessionWanted){stopVoice();return;}
+  if(sessionWanted){
+    if(!provider.sarvam) stopVoice();
+    else if(speaking){
+      speechEpoch++;
+      clearTimeout(speechTimer);
+      speaking=false;
+      if(hasSynthesis) speechSynthesis.cancel();
+      restartListening(700);
+    } else if(listening && provider.canSend) recognition?.stop();
+    return;
+  }
+  turns.forget();
   sessionWanted=true;emptyStarts=0;silenceRestarts=0;voiceErrorKey='';
   if(hasSynthesis){speechEpoch++;speechSynthesis.cancel();speaking=false;clearTimeout(speechTimer);}
   beginListening();

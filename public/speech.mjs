@@ -53,17 +53,21 @@ export function speechTurns({ onTurn, onPreview, onIncomplete, delay = 1150,
     },
     accept(event) {
       const interim = [];
+      const previousCount = parts.length;
       for (let i = 0; i < event.results.length; i++) {
         const result = event.results[i];
         if (seen.has(i)) continue;
         const text = result[0]?.transcript?.trim();
+        if (!text) continue;
         if (!result.isFinal) {
-          if (text) interim.push(text);
+          interim.push(text);
         } else {
           seen.add(i);
-          if (text) parts.push({ id:stream + '.' + i, stream, text });
+          parts.push({ id:stream + '.' + i, stream, text });
         }
       }
+      // Replayed finals and empty updates cannot resolve an unfinished correction.
+      if (parts.length === previousCount && !interim.length) return;
       partial = interim.join(' ');
       waiting = false;
       onPreview([...parts.map(p => p.text),partial].join(' ').trim());

@@ -52,6 +52,7 @@ function openReader(){
   let transcriptProvider='';
   const provider=speechProvider({
     words:w,
+    onEnd:()=>voice.stop(),
     onChange(){voice.stop();failure='';render();},
     onReady(){if(status==='unsupported')status='idle';render();}
   });
@@ -77,6 +78,12 @@ function openReader(){
     $('status').textContent=w(...(map[status]||map.idle));
     $('mic').textContent=voice.active()||status==='speaking'?w('Stop','रोकें'):w('Start mic','माइक शुरू करें');
     $('mic').classList.toggle('hot',status==='listening');
+    $('mic').disabled=!voice.available || provider.checking;
+    $('mic').hidden=!voice.available;
+    $('speak').disabled=voice.active();
+    if(provider.checking) $('status').textContent=w('Checking voice input…','आवाज़ की सुविधा जाँच रहे हैं…');
+    else if(!voice.available) $('status').textContent=w('Mic unsupported here. Open in Chrome or Safari, or use text.','Chrome या Safari में खोलें या नीचे लिखें।');
+    provider.paint({active:voice.active(),status,button:$('mic'),message:$('status')});
   }
   const voiceMsg=q=>String(q/4);
   function talk(){
@@ -150,16 +157,15 @@ function openReader(){
     $('field').textContent=label(s.key);
     $('method').textContent=w(...content[s.key]);
     draw();paintResult();paintStatus();
-    provider.render(failure==='sarvam-failed');
-    $('mic').disabled=!voice.available;
-    $('mic').hidden=!voice.available;
-    if(!voice.available)$('status').textContent=w('Mic unsupported here. Use text.','इस ब्राउज़र में माइक उपलब्ध नहीं है। नीचे लिखें।');
+    provider.render(['sarvam-failed','limit','network','silent','other'].includes(failure));
     $('speak').textContent=w('Read aloud','सुनें');
     $('speak').hidden=!window.speechSynthesis;
     const issues={
+      'too-long':['That clip ran past 12 seconds. Nothing was applied. Try one short reading.','12 सेकंड से लंबी क्लिप रद्द हुई। एक बार में एक नाप बोलें।'],
+      limit:['Sarvam’s speech limit was reached. Switch to Browser if available, or type below.','Sarvam की सीमा पूरी हुई। ब्राउज़र चुनें या नीचे लिखें।'],
       'sarvam-failed':['Sarvam couldn’t transcribe that clip. Start the mic to say it again, or type below.','Sarvam आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],
       denied:['Microphone blocked. Allow it in site settings or use the text field.','माइक की अनुमति दें या नीचे लिखें।'],
-      silent:['No speech heard. Restart the mic or use text.','आवाज़ नहीं मिली। माइक फिर चलाएँ या लिखें।'],
+      silent:['No clear speech came through. Move closer and try “Tap to send” if available.','आवाज़ साफ़ नहीं मिली। माइक के पास बोलें और हो सके तो “बटन दबाकर” चुनें।'],
       incomplete:['Incomplete audio. Repeat the full reading.','आवाज़ अधूरी रही। पूरा नाप फिर बोलें।'],
       repeated:['Possible audio replay. Repeat with “again” first.','आवाज़ फिर से आई। “दोबारा” लगाकर नाप बोलें।'],
       network:['Speech connection failed. You can continue by text.','आवाज़ का कनेक्शन टूटा। नीचे लिखकर जारी रखें।'],
@@ -226,7 +232,13 @@ function openReader(){
     popup(w('Scan to start a fresh check','नई जाँच के लिए स्कैन करें'),[qrTile(safe.href,w('Check link','जाँच लिंक')),tip]);
   };
   $('close').onclick=()=>$('pop').close();
-  $('mic').onclick=()=>{if(voice.active()||status==='speaking')voice.stop();else{failure='';$('warning').textContent='';provider.render(false);voice.start();}};
+  $('mic').onclick=()=>{
+    if(voice.active() && provider.sarvam){
+      if(status==='speaking') voice.say('');
+      else if(status==='listening' && provider.canSend) voice.send();
+    } else if(voice.active() || status==='speaking') voice.stop();
+    else { failure=''; $('warning').textContent=''; provider.render(false); voice.start(); }
+  };
   $('speak').onclick=()=>voice.say(talk());
   $('lang').onclick=()=>{voice.stop();hi=!hi;render();};
   $('entry').onsubmit=e=>{e.preventDefault();accept($('answer').value,'text');};

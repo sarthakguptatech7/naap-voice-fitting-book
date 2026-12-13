@@ -208,3 +208,13 @@ button,.button,.language-switch button,.book-toolbar .button,.sheet-actions .but
 #provider-note{margin:8px 0 14px;font-size:.84rem;line-height:1.45;color:#d4e2d8}
 #speech-fallback{display:block;margin:0 0 14px;padding:8px 13px;min-height:44px;border:1px solid #a6bfb0;border-radius:5px;background:transparent;color:#f4d58b;font-size:.95rem}
 #speech-fallback:hover{background:#214b40}
+#provider-controls #send-options{margin-top:8px}
+#turn-controls{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:0 0 12px}
+#pickup{display:flex;flex:1;align-items:center;gap:8px;min-width:0}
+#pickup progress{min-width:32px;width:100%;max-width:128px;accent-color:#e9c878;height:10px}
+#clip-clock{white-space:nowrap;font-size:.82rem;font-variant-numeric:tabular-nums}
+#end-voice{border:1px solid #b5c7ba;border-radius:6px;background:transparent;color:#fff2d4;min-height:44px;font-size:.9rem;padding:7px 10px;flex-shrink:0;margin-left:auto}
+#end-voice:hover{background:#214b40}
+#end-voice:focus-visible{outline:3px solid #e9c878}
+.mic-button.is-active:disabled{cursor:default;opacity:.95}
+#turn-controls[hidden],#pickup[hidden],#provider-controls [hidden]{display:none}
