@@ -22,7 +22,7 @@ try{
   else if(params.get('check')==='1')check=readCheck(location.hash.slice(1));
   else throw Error('invalid');
 }catch{
-  const back=log('a',w('Open Naap','नाप खोलें'));back.href='./';
+  const back=log('a',w('Open Naap','नाप खोलें'));back.href='./?book=1';
   document.body.append(log('main',w('This check link is incomplete or damaged. Ask for the latest link from the work slip.','जाँच लिंक अधूरा या खराब है। नई पर्ची का लिंक माँगें।')),back);
 }
 if(check) openReader();
@@ -173,7 +173,7 @@ function openReader(){
     document.documentElement.lang=hi?'hi':'en';
     $('lang').textContent=hi?'English':'हिन्दी';
     $('book').textContent=w('Fitting book','नाप बही');
-    $('book').href=check.practice?'./?practice=1&lang='+(hi?'hi':'en'):'./';
+    $('book').href=check.practice?'./?practice=1&lang='+(hi?'hi':'en'):'./?book=1';
     $('tag').textContent=w('Tape check','नाप जाँच');
     const garment=garmentLabel(check.garment,hi);
     $('slip').textContent=(check.practice?w('Practice  /  ','अभ्यास  /  '):'')+idText(check.target)+'   /   '+garment;

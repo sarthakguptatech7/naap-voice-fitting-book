@@ -44,6 +44,12 @@ function compact(value) {
 function searchFor(query) {
   const term = compact(query ?? '');
   if (!term) return () => true;
+  const phone = term.replace(/[().\-‐‑–]/gu, '');
+  if (/^(?:\+|00)?\d{4,15}$/u.test(phone)) {
+    const digits = phone.replace(/^(?:\+|00(?=[1-9]\d{7,14}$)|0(?=[6-9]\d{9}$))/u, '');
+    return order => (phone === term && order.id.includes(term)) ||
+      (digits.length >= 4 && !!order.mobile?.endsWith(digits));
+  }
   const digits = term.match(/^(?:order|job|slip|ऑर्डर|आर्डर|पर्ची|काम)?(?:number|no\.?|नंबर|नम्बर)?#?(?:n|एन)?(\d+)$/u)?.[1];
   if (!digits) {
     const garment = garmentKey(query.trim());
@@ -105,7 +111,7 @@ export function promptedInput(state, text, asked) {
 // A fresh blank form should accept a named fitting even after New order was
 // tapped. Never replace a note, due date, measurement or customer in progress.
 export function hasDraftDetails(d) {
-  return !!(d && (d.orderId || d.copiedFrom || d.customer || d.dueDate || d.notes ||
+  return !!(d && (d.orderId || d.copiedFrom || d.customer || d.mobile || d.dueDate || d.notes ||
     (d.basis && d.basis !== 'unspecified') || Object.values(d.measurements).some(Number.isFinite)));
 }
 
@@ -133,8 +139,112 @@ function fabricCommand(state, text, asked) {
     canonical:raw.slice(0,start)+' '+inches+after};
 }
 
+// Spoken replies often repeat a number after a pause. Only accept a single
+// exact reading, or two/three independently valid, identical readings. Never
+// discard an alternative value, an unknown unit or a direction.
+const speechEdges = s => s.replace(/^[\s,:]+|[\s,:.!]+$/gu,'')
+  .replace(/^(?:(?:just|only|bas|sirf|सिर्फ़?|केवल|बस|ओनली|जस्ट|please)[\s,:]+)+/u,'')
+  .replace(/(?:[\s,:]+(?:only|bas|sirf|ही|hi|है|hai|सिर्फ़?|केवल|बस|ओनली|please))+$/u,'')
+  .trim();
+
+function focusedNumber(raw, key, item) {
+  const read = s => {
+    const value = speechEdges(s);
+    if (!value) return;
+    return parseInspection(value,key,item).value;
+  };
+  const value = read(raw);
+  if (Number.isFinite(value)) return value;
+  const bits=raw.split(/\s*(?:,|\.(?=\s))\s*/u);
+  if (bits.length>1) {
+    if (bits.length>3 || bits.some(s=>!s)) return;
+    const first=read(bits[0]);
+    if (Number.isFinite(first) && bits.slice(1).every(s=>read(s)===first)) return first;
+    return;
+  }
+  const clean=raw.replace(/\s+(?:inch(?:es)?|इंच)$/u,'');
+  const words=clean.split(' ');
+  for(const count of [2,3]) {
+    if(words.length%count!==0) continue;
+    const phrase=words.slice(0,words.length/count).join(' ');
+    if(Array(count).fill(phrase).join(' ')===clean) return read(phrase);
+  }
+}
+
+function askForReading(state, original, field, context) {
+  const start=(state.draft || state.selectedOrderId) ? state :
+    processCommand(state,'new kurta',{...context,source:'controls'});
+  // Use the normal field hold so even a question about a previously filled
+  // value blocks confirmation until the tailor answers or keeps the old fit.
+  const result=processCommand(start,field.key,context);
+  if(result.pendingField!==field.key) return;
+  result.lastTranscript=original;
+  result.message='What is the '+field.label.toLowerCase()+' in inches?';
+  result.needsClarification=[result.message];
+  return result;
+}
+
+// A spoken field name takes precedence over the row suggested by the UI.
+// A naked number can answer a live question, or finish exactly one blank on
+// a fresh draft. The normal checks still gate any change to a known value.
+function followup(state,original,asked,context) {
+  if(typeof original!=='string' || original.length>160 || state.pendingChoice ||
+      state.pendingAdjustment) return;
+  const item=state.draft ?? state.orders.find(o=>o.id===state.selectedOrderId);
+  const fields=fieldsFor(item);
+  const text=speechEdges(normalize(original));
+  const mentions=measurementMentions(text,item);
+  if(mentions.length>1) return;
+  const mark=mentions[0];
+  // A tentative answer must not release a hold on a large correction.
+  if(state.pendingCheck?.proposed!=null && !/[?？]/u.test(text)) return;
+  let field;
+  let reply=text;
+  if(mark) {
+    field=fields.find(f=>f.key===mark.key);
+    if(!field || (state.pendingCheck && state.pendingCheck.key!==field.key)) return;
+    const left=speechEdges(text.slice(0,mark.index));
+    if(left && !/^(?:the|its|his|her|इसकी|उसकी|iski|uski)$/u.test(left)) return;
+    reply=speechEdges(text.slice(mark.end));
+    if(!state.pendingCheck && /^(?:only|just|bas|sirf|सिर्फ़?|केवल|बस|ओनली|ही|hi|is|is (?:left|missing)|should be|hai|है|ki|ka|की|का|रखना है|होनी चाहिए|बाकी|baaki)?[?？]?$/u.test(reply)) {
+      return askForReading(state,original,field,context);
+    }
+    reply=speechEdges(reply.replace(/^(?:is|hai|है|should be)[\s,:]+/u,''));
+  } else {
+    if(!item || state.pendingConfirmation || (!state.draft && !state.pendingCheck)) return;
+    if(state.pendingField) field=fields.find(f=>f.key===state.pendingField);
+    else if (state.needsClarification?.length || item.copiedFrom || item.orderId) return;
+    else if (asked) {
+      field=nextReading(state);
+      if(field?.key!==asked) return;
+    } else {
+      const remaining=fields.filter(f=>!Number.isFinite(item.measurements[f.key]));
+      if(remaining.length!==1) return;
+      field=remaining[0];
+    }
+  }
+  if(!field || !reply) return;
+  const value=focusedNumber(reply.replace(/[?？]+$/u,''),field.key,item);
+  if(!Number.isFinite(value)) {
+    // Keep the same question active after conflicting numbers. A different
+    // named field, unit conversion or instruction goes through the usual path.
+    const parts=reply.replace(/[?？]$/u,'').split(/[,\s]+/u);
+    if(!mark && !state.pendingCheck && state.pendingField && parts.length>1 &&
+        parts.every(s=>/^(?:\d+(?:\.\d+)?|or|या|ya|and|aur|और)$/u.test(s))) {
+      return askForReading(state,original,field,context);
+    }
+    return;
+  }
+  if (/[?？]/u.test(reply)) return askForReading(state,original,field,context);
+  const output=enterCommand(state,field.key+' '+value,null,context);
+  output.lastTranscript=original;
+  return output;
+}
+
 export function deskCommand(state, text, asked, context) {
   if(context.source!=='controls'){
+    const reply=followup(state,text,asked,context);
+    if(reply) return reply;
     const conversion=fabricCommand(state,text,asked);
     if(conversion) {
       const {canonical,...detail}=conversion;

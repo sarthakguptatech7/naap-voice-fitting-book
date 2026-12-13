@@ -57,6 +57,45 @@ function attachNote(state,result,note,raw,context){
   return next;
 }
 
+// An unlabelled, conversational reply is eligible only when one field is
+// unambiguously in focus. Never send a name, previous sizes or order history.
+function contextualAnswer(state, raw, garment, original, context) {
+  const d=state.draft, text=normalize(raw);
+  if (!d?.customer || d.orderId || d.copiedFrom || state.pendingConfirmation ||
+      state.selectedOrderId || (!state.pendingField && state.needsClarification?.length) ||
+      text.length>130 || blocked.test(text) || fresh.test(text) ||
+      unsupportedMeasurementScope(text,garment) || garmentMentions(text).length ||
+      /[+−\-/%"']|(?:\s|^)(?:and|or|aur|और|या|point|दशमलव|साढ़े|सवा|पौने|by|की|का|of|to|actually|मतलब)$/u.test(text)) return;
+  const missing=fieldsFor(garment).filter(f=>!Number.isFinite(d.measurements[f.key]));
+  const field=state.pendingField ? missing.find(f=>f.key===state.pendingField)?.key :
+    (missing.length===1 ? missing[0].key : null);
+  if (!field) return;
+  // Ignore “one” only when it's part of a demonstrative, not another reading.
+  const reply=text.replace(/\b(this|that) one\b/gu,'$1');
+  const numbers=spokenNumbers(reply);
+  if(numbers.length!==1)return;
+  const {start,end,value}=numbers[0];
+  if(value<1||value>maxInches(garment,field)||!Number.isInteger(value*4))return;
+  const words=(reply.slice(0,start)+' '+reply.slice(end)).replace(/[.,!।]/gu,' ').trim().split(/\s+/u);
+  // Closed vocabulary for neutral filler. Phone numbers, notes, dates, unknown
+  // garment parts, names and alternative readings never reach this path.
+  const filler=/^(?:it|this|that|one|is|should|will|be|can|you|please|exactly|yes|just|only|for|here|there|i|want|would|like|to|make|keep|set|put|take|at|as|inch|inches|the|value|measurement|final|fine|okay|ok|isko|ise|usko|iska|uska|ye|yeh|vo|woh|hai|rakho|rakhna|hi|bas|bilkul|karna|kar|dijiye|na|इसको|उसको|इसे|उसे|इसका|उसका|ये|वो|यह|वह|है|होगा|रखो|रखना|रखिए|रख|करना|कर|दीजिए|दीजिये|इंच|ही|बस|बिल्कुल|जी|ठीक|सिर्फ|सिर्फ़)$/u;
+  if(!words.every(w=>filler.test(w))||!words.some(w=>/^(?:this|that|it|value|measurement|isko|usko|ise|iska|uska|ye|yeh|vo|woh|इसको|उसको|इसे|उसे|इसका|उसका|ये|वो|यह|वह)$/u.test(w)))return;
+  const question='What is the '+fieldsFor(garment).find(f=>f.key===field).label.toLowerCase()+' in inches?';
+  const retry={...original,pendingField:field,message:question,needsClarification:[question]};
+  return {result:retry,text,garment,expectedField:field,resolve(answer){
+    if(answer?.customer!=='' || answer.fields?.length!==1 || answer.fields[0]?.field!==field ||
+        answer.fields[0]?.inches!==value)return retry;
+    const next=deskCommand(state,field+' '+value,null,context);
+    if(next.lastIntent!=='draft'||next.draft?.measurements[field]!==value||
+        next.draft.customer!==d.customer || next.draft.garment!==d.garment ||
+        next.pendingConfirmation || next.needsClarification?.length) return retry;
+    next.lastTranscript=raw;
+    return next;
+  }};
+}
+
+
 export function fitAttempt(state,raw,asked,context){
   const original=deskCommand(state,raw,asked,context);
   const base={result:original};
@@ -72,6 +111,7 @@ export function fitAttempt(state,raw,asked,context){
   if(pieces.some(p=>p.key!==garment))return base;
   if(hasDraftDetails(state.draft)&&garment!==state.draft.garment)return base;
   const tags=measurementMentions(body,garment);
+  if(!tags.length && !note && !pieces.length) return contextualAnswer(state,raw,garment,original,context)??base;
   if(!tags.some(m=>!tag(m)))return base;
   if(note){
     const local=deskCommand(state,body,asked,context);
@@ -145,8 +185,9 @@ export async function requestFit(plan,signal,send=fetch,ms=10500) {
   try{
     const res=await send('/api/interpret',{method:'POST',mode:'same-origin',redirect:'error',
       referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},cache:'no-store',
-      body:JSON.stringify(plan.garment && plan.garment!=='kurta'?
-        {text:plan.text,columns:fieldsFor(plan.garment).map(f=>f.key)}:{text:plan.text}),signal:controller.signal});
+      body:JSON.stringify({text:plan.text,
+        ...(plan.garment && plan.garment!=='kurta'?{columns:fieldsFor(plan.garment).map(f=>f.key)}:{}),
+        ...(plan.expectedField?{expectedField:plan.expectedField}:{})}),signal:controller.signal});
     if(res.ok){
       const answer=await res.json();
       if(!controller.signal.aborted)return plan.resolve(answer);

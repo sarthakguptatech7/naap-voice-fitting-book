@@ -2,140 +2,92 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#163f35">
-  <meta name="description" content="Naap is a voice-first fitting book for neighbourhood tailors. Speak, check, correct and save a garment's measurements.">
-  <title>Naap — The fitting book</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#faf8ef">
+  <meta name="description" content="Keep both hands on the tape. Say each measurement in Hindi or English and Naap fills the fitting slip. Save orders, track deliveries and reuse a customer's last fit.">
+  <title>Naap — A voice fitting book for tailors</title>
+  <script>
+    // Existing desktop helpers open a fragment-only link. Keep its secret in
+    // the fragment and have the book scrub it before doing any work.
+    if (location.hash.startsWith('#wa-link=') || location.hash === '#fitting-workspace') {
+      location.replace('./?book=1' + location.hash);
+    }
+  </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23163f35'/%3E%3Cpath d='M18 45V19h7l14 19V19h7v26h-7L25 26v19' fill='%23f7f3e9'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./entry.mjs"></script>
+  <link rel="stylesheet" href="./home.css">
+  <link rel="preload" as="image" href="./fitting.webp" type="image/webp">
+  <script type="module" src="./home.mjs"></script>
 </head>
-<body data-view="sheet">
-<a class="skip-link" href="#fitting-workspace">Skip to fitting</a>
-<header class="top"><div class="wrap">
-  <a class="brand" href="./" aria-label="Naap"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><circle cx="5.5" cy="6" r="3.1"/><circle cx="5.5" cy="18" r="3.1"/><path d="m8 8 13 11M8 16l13-11M12 12h.01M14 12.8l6.6 4.7M14 11l6.6-4.6"/></svg><span>naap<i>.</i></span></a>
-  <span id="today-long"></span>
-  <nav>
-    <span id="storage-status"><i></i><span></span></span>
-    <button id="backup-button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4"/></svg><span data-i18n="backup">Backup</span></button>
-    <div class="language-switch" role="group" aria-label="Interface language"><button id="lang-en" class="active" type="button" lang="en" aria-pressed="true">EN</button><button id="lang-hi" type="button" lang="hi" aria-pressed="false">हिन्दी</button></div>
-    <button id="new-fitting-button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg><span data-i18n="addOrder">New order</span></button>
-  </nav>
-</div></header>
-<div id="opening" role="status">Opening Naap…</div>
-<main class="wrap" id="atelier" hidden>
-  <div class="notice notice-warning" id="storage-warning" hidden role="status"></div>
-  <div class="notice practice-notice" id="practice-notice" hidden><span><strong data-i18n="practiceBook">Practice book.</strong> <span data-i18n="practiceNotice">These are sample records, not real customers.</span></span><a id="practice-check" href="./?check=demo">Check a sleeve</a><button type="button" id="trial-button" data-i18n="tryTask">Timed fitting</button><button type="button" id="reset-practice" data-i18n="resetPractice">Reset samples</button><button type="button" id="clear-practice" data-i18n="startEmpty">Start an empty book</button></div>
-  <div class="switch-view">
-    <button id="orders-tab"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18M10 8h6M10 12h4"/></svg><span data-i18n="register">Order book</span><b id="tab-count"></b></button>
-    <button id="sheet-tab"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M2 8h20v9H2zM6 8v4m4-4v2m4-2v4m4-4v2"/></svg><span data-i18n="currentSlip">Fitting</span></button>
-  </div>
-  <div class="desk">
-    <aside id="register" aria-labelledby="order-book-title">
-      <div class="book-head"><h2 id="order-book-title" data-i18n="register">Order book</h2><span id="order-count"></span></div>
-      <div id="search-box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><circle cx="10" cy="10" r="6.7"/><path d="m15 15 5 5"/></svg><input type="search" id="search" autocomplete="off" aria-label="Find a name or slip number"></div>
-      <div id="day-tabs" role="group" aria-label="Filter orders"></div>
-      <div id="order-summary"><select id="show-all"></select><span id="matches" role="status"></span></div>
-      <div id="order-list"></div>
-      <div id="book-empty">
-        <div id="empty-illustration" aria-hidden="true"></div><h3 data-i18n="emptyTitle">Your first order</h3>
-        <p data-i18n="emptyCopy"></p>
-        <button class="button button-outline" type="button" id="start-sample" data-i18n="sampleStart"></button>
-        <a id="try-check" href="./?check=demo"></a>
-      </div>
-      <button type="button" id="practice-button" data-i18n="tryPractice"></button>
-    </aside>
-    <section id="fitting-workspace" class="fitting-sheet" aria-labelledby="sheet-heading">
-      <div id="trial-panel" class="trial-panel" role="status" hidden></div>
-      <div class="sheet-title">
-        <div class="customer-title"><span id="sheet-status"></span><h1 id="sheet-heading"></h1><div id="fitting-meta" hidden><span id="garment-label"></span><span id="revision-label"></span><button id="rename" type="button" hidden></button></div></div>
-        <div id="garment-control">
-          <span id="garment-title">Garment</span>
-          <button id="pick-garment" type="button" aria-haspopup="dialog" aria-labelledby="garment-title garment-name">
-            <span id="garment-art" aria-hidden="true"></span><span id="garment-name"></span>
-            <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
-          </button>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="book" viewBox="0 0 24 24"><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H20V3H7.5A2.5 2.5 0 0 0 5 5.5v14A2.5 2.5 0 0 0 7.5 22H20M18 17v5M9 3v14"/></symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 1 0 14 0v-1M12 18v4m-3 0h6"/></symbol>
+    <symbol id="wave" viewBox="0 0 38 24"><path d="M2 10v4m5-8v12m5-16v20m5-15v10m5-13v16m5-13v10m5-8v6m4-4v2"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  </svg>
+  <header class="wrap top">
+    <a href="./" aria-label="Naap" class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="6" r="3.1"/><circle cx="5.5" cy="18" r="3.1"/><path d="m8 8 13 11M8 16l13-11M12 12h.01M14 12.8l6.6 4.7M14 11l6.6-4.6"/></svg>
+      <span>naap<i>.</i></span>
+    </a>
+    <nav aria-label="Naap">
+      <a class="practice-nav" href="./?practice=1" data-path="practice" data-hi="नमूना ऑर्डर">Sample orders</a>
+      <a class="lang" href="./?lang=hi" lang="hi" hreflang="hi">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c-5.5 5.5-5.5 13.5 0 19 5.5-5.5 5.5-13.5 0-19Z"/></svg>
+        <span>हिन्दी</span>
+      </a>
+      <a class="button outline" href="./?book=1" data-path="book"><svg aria-hidden="true"><use href="#book"/></svg><span data-hi="बही खोलें">Open book</span></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap">
+      <div class="pitch">
+        <p class="eyebrow"><svg viewBox="0 0 38 24" aria-hidden="true"><use href="#wave"/></svg><span data-hi="दर्ज़ियों की बोलने वाली नाप बही">A voice fitting book for tailors</span></p>
+        <h1><span data-hi="हाथ फीते पर,">Keep both hands</span> <em><span data-hi="नाप ">on the </span><span class="under"><span data-hi="ज़ुबान पर।">tape.</span><svg viewBox="0 0 181 16" preserveAspectRatio="none" aria-hidden="true"><path d="M2 12Q55 -2 149 4Q169 6 180 11Q118 5 58 11L6 16Z"/></svg></span></em></h1>
+        <p class="intro" data-hi="नाप लेते हुए हिन्दी या अंग्रेज़ी में बोलें। नाप बही हर नाप सही जगह लिखती है, आपको पढ़कर सुनाती है और अगली सिलाई के लिए सहेज लेती है।">Say each measurement in Hindi or English. Naap fills in the fitting slip, reads it back and keeps it ready for your customer’s next visit.</p>
+        <div class="actions">
+          <a class="button primary" data-path="book" href="./?book=1&amp;new=1"><svg aria-hidden="true"><use href="#mic"/></svg><span data-hi="नाप लेना शुरू करें">Start a fitting</span></a>
+          <a class="watch" href="#example" id="watch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg><span data-hi="कैसे काम करता है">See how it works</span></a>
         </div>
-        <form id="customer-form"  autocomplete="off">
-          <label for="customer-input" data-i18n="person">Customer name</label>
-          <div><input id="customer-input" autocomplete="off" type="text" required maxlength="60"><button id="customer-submit" type="submit" data-i18n="startJob">Start</button></div>
-          <section id="prior-fits" hidden></section>
-        </form>
-        <div id="order-progress" hidden></div>
       </div>
-      <div id="saved-actions" class="saved-actions" hidden>
-        <button class="button button-green" type="button" id="repeat-button" data-i18n="repeatFit"></button>
-        <button id="edit-button" class="button button-outline" type="button" data-i18n="editFitting"></button>
-        <button id="tape-check" class="button button-outline" type="button"></button>
-        <button id="slip-button" class="button button-outline" type="button" data-i18n="viewSlip"></button>
-      </div>
-      <div id="choice-box" class="choice-box" hidden></div>
-      <div id="source-panel" class="source-panel" hidden></div>
-      <section class="voice-bench" aria-label="Voice input">
-        <div class="mic-bar">
-          <button id="mic-button" class="mic-button" type="button" aria-pressed="false"><span class="mic-icon-wrap"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="10" y="3" width="8" height="14" rx="4" stroke="currentColor" stroke-width="1.7"/><path d="M6.5 12.5v1a7.5 7.5 0 0 0 15 0v-1M14 21v4m-4 0h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="recording-dot" aria-hidden="true"></span></span><span><strong id="mic-label" data-i18n="startSession">Speak measurements</strong><span id="mic-detail" data-i18n="micDetail"></span></span></button>
-          <div class="tools">
-            <button id="type-toggle" aria-controls="command-details" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5.5 9h.1m3 0h.1m3 0h.1m3 0h.1m3 0h.1M5.5 12h.1m3 0h.1m3 0h.1m3 0h.1m3 0h.1M8 15.5h8"/></svg><span data-i18n="typeNow">Type</span></button>
-            <button id="voice-settings" aria-controls="speech-options" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h5m4 0h7M4 18h9m4 0h3M4 12h2m4 0h10"/><circle cx="11" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg><span id="mic-lang"></span></button>
+      <img class="scene" width="1461" height="1076" src="./fitting.webp" fetchpriority="high" alt="A tailor measures a customer's chest with both hands while his phone rests beside the sewing machine.">
+    </section>
+    <section id="example" aria-labelledby="sample-title">
+      <div class="tape" aria-hidden="true"></div>
+      <div class="example-inner wrap">
+        <div class="talk">
+          <p class="eyebrow" data-hi="एक नाप लेकर देखें">A sample fitting</p>
+          <h2 id="sample-title" data-hi="जैसा बोलें, वैसी पर्ची।">You say it. Naap writes it.</h2>
+          <p class="instructions" data-hi="कोई वाक्य चुनें और रवि की पर्ची में बदलाव देखें।">Select a phrase to see Ravi’s slip change.</p>
+          <div class="phrases" role="group" aria-labelledby="sample-title">
+            <button type="button" data-step="0" aria-pressed="true"><svg aria-hidden="true"><use href="#mic"/></svg><span data-hi="“सीना 38, आस्तीन 23।”">“Chest 38, sleeve 23.”</span></button>
+            <button type="button" data-step="1" aria-pressed="false"><svg aria-hidden="true"><use href="#mic"/></svg><span data-hi="“आस्तीन आधा इंच कम करो।”">“Shorten the sleeve by half an inch.”</span></button>
+            <button type="button" data-step="2" aria-pressed="false"><svg aria-hidden="true"><use href="#mic"/></svg><span data-hi="“नाप सुनाओ।” फिर “पक्का।”">“Read back.” Then “Confirm.”</span></button>
           </div>
         </div>
-        <div id="speech-options" hidden>
-          <div class="voice-language-row"><label for="speech-language" data-i18n="listeningIn">Listen in</label><select id="speech-language"><option value="en-IN">English · India</option><option value="hi-IN">हिन्दी · भारत</option></select></div>
-          <div id="provider-controls" hidden></div>
-          <label class="readback-setting"><input id="auto-readback" type="checkbox" checked><span data-i18n="spokenReplies">Read changes back to me</span></label>
-          <p id="browser-privacy" data-i18n="voicePrivacy"></p>
-          <button id="help-commands" type="button" data-i18n="allPhrases"></button>
-        </div>
-        <div id="speech-question" hidden></div>
-        <div class="voice-output">
-          <div class="mic-status-line"><span id="mic-state-dot" class="mic-state-dot"></span><span id="mic-status" role="status" data-i18n="micReady">Microphone is off</span></div>
-          <p class="voice-error" id="voice-error" hidden role="alert"></p>
-          <button id="speech-fallback" type="button" hidden></button>
-          <div class="transcript-box"><span id="transcript-source" hidden></span><span id="last-transcript"></span><span id="interim-transcript" hidden></span></div>
-          <p class="voice-reply" id="voice-reply" hidden></p>
-        </div>
-                <details class="command-entry" id="command-details"><summary><span data-i18n="typeInstead">Use Wispr Flow or type</span><span aria-hidden="true">+</span></summary><form id="command-form"><label for="command-input" class="visually-hidden" data-i18n="commandLabel">A fitting command</label><textarea id="command-input" rows="2" maxlength="700" placeholder="e.g. chest 38, sleeve 23"></textarea><div class="command-footer"><span id="input-help"></span><button type="submit" id="command-submit" data-i18n="applyCommand">Apply</button></div></form></details>
-
-        <div hidden><span id="coach-text"></span><span id="coach-note"></span></div>
-      </section>
-      <div id="voice-disclosure"></div>
-      <div class="measure-head">
-        <h2 data-i18n="sizes">Measurements</h2>
-        <span id="measure-count"></span>
-        <div id="fit-type"><label for="basis" data-i18n="basisLabel"></label>
-          <select id="basis"><option value="unspecified" data-i18n="unspecified"></option><option value="body" data-i18n="bodyMeasure"></option><option value="finished" data-i18n="garmentMeasure"></option></select>
-        </div>
-      </div>
-      <div class="measure-body">
-        <div class="pattern">
-          <div class="paper-edge"></div><div id="drawing"></div><div class="guide-label"><strong id="guide-garment"></strong><div id="caption"></div><small id="guide-tip" hidden></small></div>
-        </div>
-        <div class="measurements" id="measurement-rows"></div>
-      </div>
-      <div id="fit-feedback" class="fit-feedback" role="status" aria-live="polite"><div><p id="feedback-message"></p><ul id="clarification-list" hidden></ul></div></div>
-      <div class="job-fields">
-        <div id="due-row"><label for="due-date" data-i18n="promised">Delivery date</label>
-          <span id="due-text" hidden></span><div><input type="date" id="due-date"><button id="tomorrow" data-i18n="dueTomorrow"></button><button id="in-week" data-i18n="inWeek"></button></div>
-        </div>
-        <div id="notes-row"><label for="job-note" data-i18n="notesLabel"></label><input type="text" id="job-note" maxlength="300" autocomplete="off"><span id="confirmed-note" hidden></span></div>
-      </div>
-      <div class="sheet-actions">
-        <button id="undo-button" type="button" class="button button-outline" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 11h12a5 5 0 0 1 0 10H9M9 5l-6 6 6 6"/></svg><span data-i18n="undoShort"></span></button>
-        <button id="review-button" type="button" class="button button-outline"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M11 4 5 9H2v6h3l6 5zM15 9a4 4 0 0 1 0 6M18 5a9 9 0 0 1 0 14"/></svg><span data-i18n="readShort"></span></button>
-        <span id="save-hint"></span>
-        <button id="confirm-button" class="button button-green" type="button" disabled><span data-i18n="saveSlip"></span></button>
-        <button id="discard-button" type="button" hidden></button>
+        <article class="slip" aria-labelledby="sample-person">
+          <header><h3 id="sample-person" data-hi="रवि · कुर्ता">Ravi · Kurta</h3><span id="sample-state" data-hi="ड्राफ्ट">Draft</span></header>
+          <div class="slip-inner">
+            <div class="drawing" id="drawing"></div>
+            <dl id="measurements"></dl>
+          </div>
+          <p class="result" role="status"><svg aria-hidden="true"><use href="#check"/></svg><span id="result"></span></p>
+        </article>
       </div>
     </section>
-  </div>
-  <footer><div data-i18n="footerPrivacy"></div><button id="about-button" data-i18n="about"></button></footer>
-</main>
-<dialog id="pad" aria-labelledby="pad-title"><div class="pad-head"><div><div id="pad-title"></div><div id="pad-saved"></div></div><button type="button" id="pad-close">×</button></div><output id="pad-value"></output><div id="pad-help"></div><div id="digits"></div><button id="pad-next" class="button button-green"></button></dialog>
-  <input type="file" accept=".json,application/json" hidden id="backup-file">
-  <dialog aria-labelledby="modal-heading" id="details-dialog" class="details-dialog"><div class="dialog-top"><span class="eyebrow" id="dialog-eyebrow">WORK SLIP</span><button id="dialog-close" class="dialog-close" type="button" aria-label="Close dialog">×</button></div><div id="dialog-content"></div></dialog>
-  <div id="toast" class="toast" role="status" hidden></div>
-  <section id="print-slip" class="print-slip" aria-hidden="true"></section>
-  <noscript><div class="notice notice-warning">Naap needs JavaScript to manage your fitting book. Please enable JavaScript in your browser.</div></noscript>
+    <section class="return wrap">
+      <div id="thread" aria-hidden="true"></div>
+      <div class="return-copy">
+        <h2 data-hi="“पिछली बार जैसा सिल दीजिए।”">“Same as last time, please.”</h2>
+        <p data-hi="नाम या मोबाइल नंबर से पुरानी पर्ची ढूँढें। नए ऑर्डर में सिर्फ़ बदले हुए नाप लिखें। बही में देखें कि आज क्या देना है और ग्राहक को WhatsApp पर पर्ची भेजें।">Find a past slip by name or mobile number. Reuse the fit and change just what’s different. Your order book shows what’s due today, and you can share the slip on WhatsApp.</p>
+      </div>
+      <a class="button primary" data-path="practice" href="./?practice=1"><svg aria-hidden="true"><use href="#book"/></svg><span data-hi="नमूना बही आज़माएँ">Try a sample order</span></a>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span data-hi="नाप · दर्ज़ियों की नाप बही">Naap · The fitting book</span>
+    <span data-hi="आपकी बही इसी ब्राउज़र में रहती है। एक कॉपी रखने के लिए बैकअप डाउनलोड करें।">Orders stay in this browser. Download a backup to keep a copy.</span>
+  </footer>
 </body>
 </html>

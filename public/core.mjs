@@ -1,4 +1,5 @@
 /** Naap's bounded command engine. All measurements are in inches. */
+import { validMobile } from './mobile.mjs';
 import {
   fieldsFor, garmentLabel, garmentKey, garmentMentions, FIELD_ALIASES, ALL_FIELDS, validGarment, maxInches
 } from './garments.mjs';
@@ -195,6 +196,18 @@ function blankDraft(garment = 'kurta') {
   return { orderId: null, customer: '', garment, basis: 'unspecified', dueDate: '', measurements: {}, notes: '', baseVersion: 0 };
 }
 
+// Contact edits never enter dictation, the audit trail or measurement history.
+export function changeMobile(state, canonical) {
+  if (!state?.draft) throw new Error('Start a fitting before adding a mobile number.');
+  if (canonical !== '' && !validMobile(canonical)) throw new Error('Invalid mobile number.');
+  if ((state.draft.mobile ?? '') === canonical) return state;
+  const draft = { ...state.draft };
+  if (canonical) draft.mobile = canonical;
+  else delete draft.mobile;
+  return { ...state, draft, pendingConfirmation: false, lastIntent: 'draft',
+    message: canonical ? 'Mobile number updated.' : 'Mobile number removed.' };
+}
+
 function nowDate(now) {
   const date = now instanceof Date ? new Date(now) : new Date(now ?? Date.now());
   return Number.isNaN(date.getTime()) ? new Date() : date;
@@ -258,7 +271,9 @@ function parseDate(raw, now) {
 function snapshot(state) {
   // Confirmed orders are never undoable. Keeping just the working copy also
   // avoids serializing the whole customer book for each of the last 20 edits.
-  return clone({ draft: state.draft, selectedOrderId: state.selectedOrderId });
+  const draft = clone(state.draft);
+  if (draft) delete draft.mobile;
+  return { draft, selectedOrderId: state.selectedOrderId };
 }
 
 function remember(state) {
@@ -283,7 +298,7 @@ function selected(state) {
 }
 
 function draftFromOrder(order) {
-  return { orderId: order.id, customer: order.customer, garment: order.garment, basis: order.basis ?? 'unspecified',
+  return { orderId: order.id, customer: order.customer, ...(order.mobile ? { mobile: order.mobile } : {}), garment: order.garment, basis: order.basis ?? 'unspecified',
     dueDate: order.dueDate, measurements: clone(order.measurements), notes: order.notes, baseVersion: order.version,
     ...(order.copiedFrom ? { copiedFrom: clone(order.copiedFrom) } : {}) };
 }
@@ -630,6 +645,7 @@ function review(state) {
 function commit(state, context) {
   const draft = state.draft;
   if (!draft) return refuse(state, 'There is no unconfirmed draft to save. Your confirmed jobs are unchanged.');
+  if (draft.mobile !== undefined && !validMobile(draft.mobile)) return refuse(state, 'Check the mobile number before saving.');
   if (!state.pendingConfirmation) return review(state);
   if (missingFields(draft).length) return review(state);
   const original = draft.orderId ? state.orders.find(order => order.id === draft.orderId) : null;
@@ -649,7 +665,7 @@ function commit(state, context) {
       return refuse(state, 'The original confirmed fit could not be verified. Choose the source order again.');
     }
   }
-  const unchanged = original && original.customer === draft.customer && original.garment === draft.garment
+  const unchanged = original && original.customer === draft.customer && original.mobile === draft.mobile && original.garment === draft.garment
     && (original.basis ?? 'unspecified') === (draft.basis ?? 'unspecified')
     && original.dueDate === draft.dueDate && original.notes === draft.notes
     && fieldsFor(draft).every(field => original.measurements[field.key] === draft.measurements[field.key]);
@@ -665,7 +681,7 @@ function commit(state, context) {
   // An explicit repeat request is a deliberate second garment. It may have
   // exactly the same measurements as an open job, even for the same person.
   const identical = !draft.copiedFrom && state.orders.find(order => order.id !== draft.orderId && order.status === 'open'
-    && normalize(order.customer) === normalize(draft.customer) && order.garment === draft.garment
+    && normalize(order.customer) === normalize(draft.customer) && order.mobile === draft.mobile && order.garment === draft.garment
     && (order.basis ?? 'unspecified') === (draft.basis ?? 'unspecified')
     && order.dueDate === draft.dueDate && order.notes === draft.notes
     && fieldsFor(draft).every(f => order.measurements[f.key] === draft.measurements[f.key]));
@@ -677,7 +693,7 @@ function commit(state, context) {
   const largest = state.orders.reduce((max, order) => Math.max(max, Number(order.id.replace(/^N/u, '')) || 0), 0);
   const id = original?.id ?? `N${String(largest + 1).padStart(3, '0')}`;
   const version = (original?.version ?? 0) + 1;
-  const record = { customer: draft.customer, garment: draft.garment, basis: draft.basis ?? 'unspecified', dueDate: draft.dueDate,
+  const record = { customer: draft.customer, ...(draft.mobile ? { mobile: draft.mobile } : {}), garment: draft.garment, basis: draft.basis ?? 'unspecified', dueDate: draft.dueDate,
     measurements: clone(draft.measurements), notes: draft.notes, ...(draft.copiedFrom ? { copiedFrom: clone(draft.copiedFrom) } : {}) };
   const versionRecord = { ...clone(record), version, confirmedAt: time, source: context.source };
   // A new version needs work again. The unchanged case above keeps the old status.
@@ -948,7 +964,14 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     const remaining = state.undoStack.slice(0, -1);
     // Old installations may still contain whole-book snapshots. Ignore their
     // order lists so a draft undo cannot roll a confirmed job backwards.
+    const current = state.draft;
     state.draft = clone(previous.draft ?? null);
+    // Undo a measurement without reviving a stale recipient or crossing customers.
+    if (state.draft) {
+      delete state.draft.mobile;
+      if (current?.mobile && current.orderId === state.draft.orderId &&
+          current.customer === state.draft.customer) state.draft.mobile = current.mobile;
+    }
     state.selectedOrderId = previous.selectedOrderId ?? null;
     state.undoStack = remaining;
     state.pendingConfirmation = false;
@@ -1168,7 +1191,12 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   if (candidate.garment !== garment && (explicit.length || found.some(m => m.key !== 'dueDate'))) {
     return refuse(state, 'Name one garment and its measurements at a time. No measurements were changed.');
   }
+  const prior = current ?? candidate;
+  const previousName = prior.customer;
   if (head.customer !== undefined) candidate.customer = head.customer || current?.customer || '';
+  if (prior.mobile && (!previousName || normalize(previousName) === normalize(candidate.customer))) {
+    candidate.mobile = prior.mobile;
+  } else delete candidate.mobile;
   if (found.some(m => m.key !== 'dueDate' && !fieldsFor(candidate).some(f => f.key === m.key))) {
     return refuse(state, 'Check the measurement labels for ' + garmentLabel(candidate) + '. Nothing was changed.');
   }

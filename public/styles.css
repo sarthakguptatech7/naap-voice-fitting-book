@@ -456,3 +456,32 @@ footer button{flex:none}
   .measure-head #fit-type{width:100%;justify-content:space-between}
   .measure-head #basis{max-width:65%}
 }
+
+/* Customer contact stays with the fitting, including after a voice command. */
+#customer-contact{margin:13px 0 0;display:grid;grid-template-columns:minmax(158px,218px) 1fr auto;gap:4px 14px;align-items:center}
+#mobile-label{grid-area:1/1;color:#456055;font-weight:600;font-size:14px}
+#customer-mobile{grid-area:2/1;font-size:16px;width:100%;font-variant-numeric:tabular-nums}
+#customer-mobile[readonly]{background:var(--soft);border-color:transparent;color:var(--green);font-weight:600}
+#customer-mobile[aria-invalid=true]{border-color:var(--orange)}
+#wa-status{grid-area:2/2;font-size:14px;line-height:1.35;color:#456055}
+#wa-status[data-tone=warning]{color:#994124}
+#wa-status[data-tone=good]{font-weight:650;color:var(--green)}
+#wa-connect,#wa-share{grid-area:2/3;font-size:14px;padding:9px 12px}
+#wa-connect[data-ready=true]{background:var(--soft)}
+.wa-steps{line-height:1.48;font-size:16px;overflow-wrap:anywhere}
+.wa-steps ol{padding-left:1.25em}
+.wa-steps li{margin:14px 0}
+.wa-steps a{color:var(--green);font-weight:700;text-underline-offset:3px}
+.wa-steps code{display:block;white-space:pre-wrap;background:#eef3ea;color:var(--green-deep);padding:12px;border-radius:7px;margin:8px 0;user-select:all;font:14px/1.5 monospace}
+.wa-steps small{display:block;font-size:13px;color:#596c61}
+@media(max-width:1150px){
+ #customer-contact{grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}
+ #wa-connect,#wa-share{grid-area:2/2;max-width:46vw;padding:8px 10px}
+ #wa-status{grid-area:3/1/4/3;font-size:13px}
+}
+@media(max-width:500px){
+ #customer-contact{margin-top:10px}
+ #wa-connect,#wa-share{font-size:13px;padding:7px}
+ #customer-mobile{padding:9px 7px}
+}
+#wa-review{flex:1 0 100%;font-size:14px;background:var(--soft);color:var(--green);border-radius:7px;padding:9px 12px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}

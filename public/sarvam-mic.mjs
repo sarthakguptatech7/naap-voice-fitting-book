@@ -18,7 +18,7 @@ export function supportsSarvam(runtime = globalThis) {
 // avoid one main-thread event for every 128 samples. Output stays silent.
 if (typeof AudioWorkletProcessor === 'function') {
   registerProcessor('naap-capture', class extends AudioWorkletProcessor {
-    buffer = new Float32Array(1024);
+    buffer = new Float32Array(512);
     index = 0;
     constructor() {
       super();
@@ -31,7 +31,7 @@ if (typeof AudioWorkletProcessor === 'function') {
         this.buffer[this.index++] = sample;
         if (this.index === this.buffer.length) {
           this.port.postMessage(this.buffer, [this.buffer.buffer]);
-          this.buffer = new Float32Array(1024);
+          this.buffer = new Float32Array(512);
           this.index = 0;
         }
       }
@@ -43,6 +43,11 @@ if (typeof AudioWorkletProcessor === 'function') {
 function wav(frames, rate) {
   const input = new Float32Array(frames.length * frames[0].length);
   frames.forEach((frame, i) => input.set(frame, frame.length * i));
+  // Lift distant speech only after the original samples have passed the
+  // speech/noise checks. A fixed gain per clip avoids pumping between words.
+  let peak = 0;
+  for (let i=0; i<input.length; i++) peak = Math.max(peak, Math.abs(input[i]));
+  const gain = peak > 0 && peak < .14 ? Math.min(8, .14 / peak) : 1;
   const ratio = rate / RATE;
   const count = Math.floor(input.length / ratio);
   const bytes = new ArrayBuffer(44 + count * 2);
@@ -70,7 +75,7 @@ function wav(frames, rate) {
     for (let j = Math.floor(left); j < right; j++) {
       sum += input[j] * (Math.min(j + 1, right) - Math.max(j, left));
     }
-    const value = Math.max(-1, Math.min(1, sum / ratio));
+    const value = Math.max(-1, Math.min(1, gain * sum / ratio));
     view.setInt16(44 + i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true);
   }
   return bytes;
@@ -86,6 +91,8 @@ class Utterance {
   preRoll = 0;
   meterPeak = 0;
   meterFrames = 0;
+  onsetLow = Infinity;
+  onsetHigh = 0;
   voiced = 0;
   noisy = 0;
   quiet = 0;
@@ -144,19 +151,37 @@ class Utterance {
           (this.steady >= 20 && high < this.peak * .88)) this.floor = (high + low) / 2;
     }
     this.peak = Math.max(this.peak, rms);
-    const threshold = this.started ? Math.max(.0018, 1.6 * this.floor) : Math.max(.003, 2.6 * this.floor);
+    // A quiet syllable after a loud one can still carry the entire number.
+    // Lower the onset gate only when the envelope varies like speech. Learn
+    // rising noise from steady windows above, not the leading edge of a word.
+    const varying = this.recent.length >= 5 && Math.max(...this.recent) > 1.3 * Math.min(...this.recent);
+    const threshold = this.started ? Math.max(.0013, 1.36 * this.floor) :
+      Math.max(varying ? .0019 : .003, (varying ? 1.5 : 2.6) * this.floor);
     this.frames.push(frame);
     if (!this.started && this.frames.length > 18) this.frames.shift(); // 360 ms pre-roll
     if (rms >= threshold) {
       this.voiced++;
       this.quiet = 0;
+      if (this.voiced === 1) this.onsetLow = this.onsetHigh = rms;
+      if (this.voiced <= 6) {
+        this.onsetLow = Math.min(this.onsetLow, rms);
+        this.onsetHigh = Math.max(this.onsetHigh, rms);
+        // A fan that switches on after calibration is an abrupt step, but a
+        // near-flat first 120 ms. Keep it in pre-roll in case speech follows.
+        if (this.voiced === 6 && this.onsetHigh < 1.1 * this.onsetLow) {
+          this.floor = (this.onsetLow + this.onsetHigh) / 2;
+          this.started = false;
+          this.voiced = this.noisy = this.preRoll = 0;
+          return;
+        }
+      }
       if (crossings > .32 * frame.length || clipped > .15 * frame.length) this.noisy++;
       if (!this.started && this.calibrated && this.voiced >= 3) {
         this.started = true;
         this.preRoll = this.frames.length - this.voiced;
       }
     } else if (!this.started) {
-      this.floor = .94 * this.floor + .06 * rms;
+      if (rms < this.floor) this.floor = .94 * this.floor + .06 * rms;
       this.voiced = this.noisy = 0;
     } else if (++this.quiet * FRAME_MS >= PAUSE_MS && !this.manual) {
       return 'done';
@@ -176,7 +201,11 @@ class Utterance {
     // At the limit trim pre-roll first, never the first spoken frame.
     const end = this.frames.length - this.quiet;
     const start = Math.max(0, Math.min(this.preRoll, end - MAX_FRAMES));
-    return this.frames.slice(start, Math.min(end + TAIL_FRAMES, start + MAX_FRAMES));
+    const clip = this.frames.slice(start, Math.min(end + TAIL_FRAMES, start + MAX_FRAMES));
+    // A tap can fall between 20 ms windows. Include the last partial frame
+    // with zero padding, without extending trimmed silence or exceeding 28 s.
+    if (this.position && this.quiet < TAIL_FRAMES && clip.length < MAX_FRAMES) clip.push(this.frame);
+    return clip;
   }
 }
 
@@ -231,6 +260,18 @@ export function createSarvamSession(runtime = globalThis) {
 const loadedWorklets = new WeakMap();
 const useFallback = new WeakSet();
 
+// Load while the OS is opening the microphone, rather than making the first
+// syllable wait for another network round trip after permission is granted.
+function prepareWorklet(context, env) {
+  if (!context.audioWorklet || !env.AudioWorkletNode || useFallback.has(context)) return false;
+  if (!loadedWorklets.has(context)) {
+    const load = Promise.resolve().then(() => context.audioWorklet.addModule(import.meta.url))
+      .then(() => true, () => false);
+    loadedWorklets.set(context, load);
+  }
+  return loadedWorklets.get(context);
+}
+
 export class SarvamRecognition {
   lang = 'en-IN';
   manual = false;
@@ -269,18 +310,20 @@ export class SarvamRecognition {
           track.onended = () => this.finish(turn, 'audio-capture');
         }
       });
+      const preparation = prepareWorklet(context, env);
       await Promise.all([ready, permission]);
       if (this.turn !== turn) return;
       turn.input = new Utterance(context.sampleRate, turn.manual);
       turn.source = context.createMediaStreamSource(turn.stream);
-      if (context.audioWorklet && env.AudioWorkletNode && !useFallback.has(context)) {
+      // A slow module fetch must not consume the whole mic startup timeout.
+      if (preparation && context.createScriptProcessor) {
+        env.clearTimeout(turn.timer);
+        turn.timer = env.setTimeout(() => this.fallback(turn), 550);
+      }
+      const prepared = await preparation;
+      if (this.turn !== turn || turn.node || turn.upload || turn.held) return;
+      if (prepared) {
         try {
-          // A processor name can only be registered once per context.
-          if (!loadedWorklets.has(context)) {
-            loadedWorklets.set(context, context.audioWorklet.addModule(import.meta.url));
-          }
-          await loadedWorklets.get(context);
-          if (this.turn !== turn) return;
           turn.node = new env.AudioWorkletNode(context, 'naap-capture', {
             channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1]
           });

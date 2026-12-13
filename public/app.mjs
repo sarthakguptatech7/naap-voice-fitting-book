@@ -12,7 +12,9 @@ import { speechTurns, explicitRepeat } from './speech.mjs';
 import { speechProvider } from './provider.mjs';
 import { parseBackup, parseStoredBook, assertCanRestore, MAX_BACKUP_BYTES } from './backup.mjs';
 import { referenceFit, differences, describeFit, basisName, shareText, displayNumber } from './slip.mjs';
-import { FIELDS as KURTA_FIELDS, createInitialState } from './core.mjs';
+import { normalizeMobile } from './mobile.mjs';
+import { pairTab, forgetTab, bridgeRequest, newRecipient, sender, manualLink } from './whatsapp.mjs';
+import { FIELDS as KURTA_FIELDS, createInitialState, changeMobile } from './core.mjs';
 
 const practiceRoute = new URLSearchParams(location.search).get('practice') === '1';
 const STORAGE_KEY = practiceRoute ? 'naap.practice.v1' : 'naap.fitting-book.v1';
@@ -35,6 +37,12 @@ let orderFilter='all', guide=0, padIndex=0, buffer='', firstKey=true;
 let state = createInitialState();
 let preferences = { language:'en', speechLanguage:'en-IN', autoReadback:true };
 let practiceBook = false;
+let invalidMobile = false, waConnection = '';
+let waToken = practiceRoute ? '' : pairTab(window);
+const waSender = sender({
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value)
+});
 let persistentStorage = true;
 let storageProblem = '';
 let savedRaw = null;
@@ -411,6 +419,7 @@ function applyPad(){
 
 
 function translateInterface() {
+  document.querySelector('a.brand').href='./?lang='+preferences.language;
   document.documentElement.lang = preferences.language === 'hi' ? 'hi' : 'en';
   document.body.dataset.language = preferences.language;
   document.querySelectorAll('[data-i18n]').forEach(node => { node.innerHTML = t(node.dataset.i18n); });
@@ -497,10 +506,39 @@ function localizedProblem(problem) {
   translated = translated.replace('Please say a clear customer name.','कृपया ग्राहक का नाम साफ़ बोलें।');
   return translated;
 }
+function fieldQuestion() {
+  if (!state.pendingField || !/^What is the .+ in inches[?]$/u.test(state.message||'')) return '';
+  if (state.pendingCheck?.proposed!=null || state.pendingCheck?.multiple) return '';
+  const f=fieldsFor(currentItem()).find(f=>f.key===state.pendingField);
+  if(!f) return '';
+  const previous=currentItem()?.measurements?.[f.key];
+  if(Number.isFinite(previous)) return words(
+    f.label+' is '+previous+'. What should it be in inches?',
+    f.hi+' अभी '+previous+' है। कितने इंच रखें?');
+  return words('What is the '+f.label.toLowerCase()+' in inches?', f.hi+' कितने इंच है?');
+}
+
+// Keep the mic available between readings. A requested review still speaks
+// the entire fitting. The screen keeps all the individual values visible.
+function spokenFeedback() {
+  if (customFeedback || state.lastIntent!=='draft' || !state.draft ||
+      state.pendingCheck || state.pendingConfirmation || state.needsClarification?.length ||
+      state.nameUnclear || state.fabricConversion) return feedbackMessage();
+  const changed=FIELDS.filter(f=>lastChanges[f.key]);
+  if(!changed.length) return feedbackMessage();
+  const next=nextReading(state);
+  const reading=changed.length===1 ? fieldLabel(changed[0])+' '+number(lastChanges[changed[0].key].to) :
+    words(changed.length+' measurements',changed.length+' नाप दर्ज');
+  if(next) return reading+words('. '+next.label+'?', '। '+next.hi+'?');
+  if(!state.draft.customer) return reading+words('. Customer name?', '। ग्राहक का नाम?');
+  return reading+words('. Say “read back”.','। नाप सुनाओ बोलें।');
+}
+
 function feedbackMessage() {
   if (customFeedback && !(state.pendingCheck && customFeedback==='recoveredDraft')) return strings.en[customFeedback] ? t(customFeedback) : customFeedback;
   if (!persistentStorage && state.lastIntent === 'confirm') return preferences.language === 'hi' ? 'नाप की पुष्टि हुई, लेकिन ब्राउज़र उसे सेव नहीं कर पाया। जाने से पहले बैकअप डाउनलोड करें।' : 'Fitting confirmed, but the browser could not save it. Download a backup before leaving.';
   if (crossTabConflict) return t('crossTab');
+  if (fieldQuestion()) return fieldQuestion();
   if (state.pendingCheck) {
     const c=state.pendingCheck;
     const f=fieldLabel(FIELDS.find(field=>field.key===c.key));
@@ -578,6 +616,130 @@ function renderStorage() {
   $('storage-status').lastElementChild.textContent = t(persistentStorage && !crossTabConflict ? 'onDevice':'temporary');
   $('practice-notice').hidden = !practiceBook;
 }
+function inPractice() {
+  return Boolean(practiceRoute || practiceBook || state.demo || currentItem()?.demo);
+}
+
+function renderWhatsApp() {
+  const item = currentItem();
+  const mobile = item?.mobile || '';
+  const saved = !state.draft && !!currentOrder();
+  const practice = inPractice();
+  const phone = $('customer-mobile');
+  const status = $('wa-status');
+  const ready = waConnection === 'ready';
+  const receipt = saved && mobile && !practice ? waSender.receipt(item) : '';
+  if (!state.draft || mobile) invalidMobile = false;
+  $('customer-contact').hidden = practice || (saved && !mobile);
+  $('mobile-label').textContent = saved ? words('Customer mobile','ग्राहक का मोबाइल') : words('Mobile · optional','मोबाइल · वैकल्पिक');
+  phone.readOnly = saved || crossTabConflict;
+  if (!invalidMobile && (document.activeElement !== phone || normalizeMobile(phone.value) !== mobile)) {
+    phone.value = mobile ? '+' + mobile : '';
+  }
+  const invalid = words('Enter a 10-digit Indian mobile or use + and the country code. You can also leave it blank.','10 अंकों का मोबाइल या + के साथ देश का कोड लिखें। खाली भी छोड़ सकते हैं।');
+  phone.setCustomValidity(invalidMobile ? invalid : '');
+  phone.setAttribute('aria-invalid',String(invalidMobile));
+  const review = $('wa-review');
+  review.hidden = !(ready && state.pendingConfirmation && state.draft && !item.orderId && !practice && mobile && !invalidMobile);
+  review.textContent = review.hidden ? '' : words('Confirm & send the full slip by WhatsApp to ','पक्का करके पूरी पर्ची WhatsApp पर भेजें · ') + item.customer + ' · +' + mobile;
+  $('wa-connect').hidden = saved;
+  $('wa-connect').textContent = ready ? words('✓ WhatsApp linked','✓ WhatsApp जुड़ा है') :
+    waConnection === 'checking' ? words('Connecting…','जोड़ रहे हैं…') : words('Connect WhatsApp','WhatsApp जोड़ें');
+  $('wa-connect').dataset.ready = String(ready);
+  $('wa-share').hidden = !saved || !mobile || practice || receipt === 'sending' || receipt === 'sent' || crossTabConflict;
+  $('wa-share').textContent = words('Open WhatsApp','WhatsApp खोलें');
+  status.dataset.tone = invalidMobile || ['unknown','failed'].includes(receipt) ? 'warning' : receipt === 'sent' ? 'good' : '';
+  status.textContent = invalidMobile ? invalid :
+    saved ? (receipt === 'sent' ? words('✓ Slip sent to WhatsApp','✓ पर्ची WhatsApp पर भेजी गई') :
+      receipt === 'sending' ? words('Sending the slip…','पर्ची भेज रहे हैं…') :
+      receipt === 'unknown' ? words('Send unconfirmed. Check the chat before sending again.','भेजने की पुष्टि नहीं हुई। फिर भेजने से पहले चैट देखें।') :
+      receipt === 'failed' ? words('Send failed. Open the chat and tap Send.','पर्ची नहीं गई। चैट खोलकर भेजें।') :
+      words('Slip saved. Open the chat and tap Send.','पर्ची सुरक्षित है। चैट खोलकर भेजें।')) :
+    item?.orderId ? words('Share the revised slip manually after saving.','बदलाव सहेजकर पर्ची खुद भेजें।') :
+    ready ? (mobile ? words('Confirm to send the full slip, including notes, to +','पक्का करने पर पूरी पर्ची, नोट सहित, इस नंबर पर जाएगी +') + mobile :
+      words('With permission, add a number to send the slip automatically on confirmation.','सहमति लेकर नंबर डालें। पक्का करते ही पर्ची अपने आप जाएगी।')) :
+    waConnection === 'offline' ? words('Sender offline. Reconnect or share by hand after saving.','कनेक्शन बंद है। फिर जोड़ें या पर्ची खुद भेजें।') :
+    words('Share the slip after saving, or connect for automatic sending.','सहेजकर पर्ची भेजें या अपने आप भेजने के लिए जोड़ें।');
+}
+
+function editMobile() {
+  const field = $('customer-mobile');
+  const raw = field.value;
+  if (pendingFit || sessionWanted || speaking) stopVoice();
+  if (!ensureDraft() || crossTabConflict) { renderWhatsApp(); return; }
+  const number = normalizeMobile(raw);
+  invalidMobile = number === null;
+  field.value = raw;
+  const before = state;
+  state = changeMobile(state, number || '');
+  if (invalidMobile && state.pendingConfirmation) state = {...state,pendingConfirmation:false};
+  if (state !== before && !persist() && crossTabConflict) { state=before; invalidMobile=false; }
+  if (state !== before || crossTabConflict) render();
+  else renderWhatsApp();
+}
+
+async function checkWhatsApp() {
+  const token = waToken;
+  if (!token || inPractice()) return;
+  waConnection = 'checking';
+  renderWhatsApp();
+  const next = await bridgeRequest(token, 'status');
+  if (token !== waToken) return;
+  waConnection = next;
+  // Re-review if pairing completed after the customer saw a manual-only review.
+  if (next==='ready' && state.pendingConfirmation && state.draft?.mobile && !state.draft.orderId) {
+    state = {...state,pendingConfirmation:false};
+    persist(); render();
+  } else renderWhatsApp();
+  showToast(next==='ready' ? words('WhatsApp connected in this tab.','इस टैब में WhatsApp जुड़ गया।') :
+    words('Check the sender and allow local network access.','सेंडर देखें और लोकल नेटवर्क की अनुमति दें।'));
+}
+
+async function sendConfirmed(order) {
+  const token = waToken;
+  const outcome = await waSender.send(token, order, preferences.language);
+  if (waToken === token && ['unknown','failed'].includes(outcome)) waConnection='offline';
+  renderWhatsApp();
+  if (currentItem()?.id === order.id && currentItem()?.version === 1) showToast($('wa-status').textContent);
+}
+
+function openWhatsApp() {
+  const order=currentOrder();
+  if (!order?.mobile || state.draft || inPractice() || crossTabConflict || ['sent','sending'].includes(waSender.receipt(order))) return;
+  window.open(manualLink(order,preferences.language),'_blank','noopener,noreferrer');
+}
+
+function setupWhatsApp() {
+  if (inPractice()) return;
+  const linked = waConnection==='ready';
+  const body=element('div',{class:'wa-steps'});
+  const actions=[{label:t('close'),action:closeDialog}];
+  if (linked) {
+    body.append(element('p',{text:words('Keep the helper running and use this tab. Confirming a new order with a mobile number sends the full slip, including notes, to that customer. Only enter a number with their permission.','सेंडर चालू रखें और इसी टैब में काम करें। ग्राहक की सहमति से नंबर डालें। नया ऑर्डर पक्का करने पर पूरी पर्ची नोट सहित जाएगी।')}));
+  } else {
+    const command='(command -v wacli >/dev/null || brew install openclaw/tap/wacli) && (command -v node >/dev/null || brew install node) && node ~/Downloads/naap-whatsapp.mjs';
+    const copyButton=element('button',{type:'button',class:'button button-outline',text:words('Copy command','कमांड कॉपी करें'),onclick:async()=>{
+      try {await navigator.clipboard.writeText(command);copyButton.textContent=words('✓ Copied','✓ कॉपी किया');}
+      catch {const range=document.createRange();range.selectNodeContents(code);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);}
+    }});
+    const code=element('code',{text:command});
+    body.append(element('p',{text:words('Set up on the computer you use for orders. The QR and linked WhatsApp session stay on that computer.','जिस कंप्यूटर पर ऑर्डर लेते हैं उसी पर सेट करें। QR और WhatsApp सेशन उसी पर रहेंगे।')}),
+      element('ol',{},[
+        element('li',{},[element('a',{href:'./naap-whatsapp.mjs',download:'naap-whatsapp.mjs',text:words('Download the Naap helper','Naap सेंडर डाउनलोड करें')}),words(' to Downloads.',' और Downloads में रखें।')]),
+        element('li',{},[words('On a Mac with Homebrew, run this in Terminal. It installs missing tools and starts the helper.','Mac पर Homebrew हो तो Terminal में यह चलाएँ। इससे ज़रूरी टूल इंस्टॉल होंगे और सेंडर शुरू होगा।'),code,copyButton]),
+        element('li',{text:words('On your phone, open WhatsApp → Linked devices → Link a device. Scan the QR in Terminal. Never share it.','फ़ोन में WhatsApp → Linked devices → Link a device खोलें। Terminal में QR स्कैन करें। इसे साझा न करें।')}),
+        element('li',{text:words('Keep Terminal open. Use the new Naap tab, allow local network access if asked, and wait for “WhatsApp linked”.','Terminal खुला रखें। नए Naap टैब में लोकल नेटवर्क की अनुमति दें और “WhatsApp जुड़ा है” देखें।')})
+      ]),element('small',{},[words('Other computers need Node 18+ and ','दूसरे कंप्यूटर पर Node 18+ और '),element('a',{href:'https://github.com/openclaw/wacli',target:'_blank',rel:'noopener noreferrer',text:'wacli'}),words('. Run node naap-whatsapp.mjs from Downloads.','. Downloads से node naap-whatsapp.mjs चलाएँ।')]));
+  }
+  body.append(element('p',{text:words('Use only with customer permission. This unofficial CLI may sync chats locally. Automated sending can lead to account restrictions.','ग्राहक की सहमति ज़रूरी है। यह अनौपचारिक CLI चैट कंप्यूटर पर रख सकता है। अपने आप संदेश भेजने से खाते पर रोक लग सकती है।')}),
+    element('small',{text:words('Ctrl+C stops the helper. Remove the linked device in WhatsApp to sign out.','Ctrl+C से सेंडर बंद करें। लॉग आउट के लिए WhatsApp में डिवाइस हटाएँ।')}));
+  if (waToken) {
+    actions.push({label:words('Disconnect tab','टैब हटाएँ'),action:()=>{forgetTab(window);waToken='';waConnection='';closeDialog();renderWhatsApp();}});
+    if(!linked) actions.push({label:words('Retry connection','फिर जोड़ें'),primary:true,action:()=>{closeDialog();void checkWhatsApp();}});
+  }
+  openDialog(linked?words('WhatsApp linked','WhatsApp जुड़ा है'):words('Connect WhatsApp','WhatsApp जोड़ें'),body,{actions});
+}
+
 function render() {
   const item = currentItem();
   const draft = state.draft;
@@ -651,6 +813,7 @@ function render() {
   renderOrders();
   renderStorage();
   renderSpeech();
+  renderWhatsApp();
 }
 function sourceLabel(source) {
   if (source === 'voice') return t('voiceSource') + ' · ' + provider.name(transcriptProvider);
@@ -774,11 +937,19 @@ function showToast(message) {
 }
 
 // A control, new utterance or closed microphone always wins over a late answer.
-function cancelFit() {
+function cancelFit(preserve=true) {
   if(!pendingFit)return;
   const old=pendingFit;
   pendingFit=null;
   old.controller.abort();
+  if (preserve && old.voiceText) {
+    const field=$('command-input');
+    if(!field.value.trim() || field.dataset.recovery===field.value) {
+      field.value=old.voiceText;
+      field.dataset.recovery=field.value;
+      $('command-details').open=true;
+    }
+  }
   if(speechStatus==='checkingSpeech')speechStatus='idle';
   $('command-submit').disabled=false;
   $('command-submit').textContent=t('applyCommand');
@@ -787,7 +958,7 @@ function cancelFit() {
   $('confirm-button').disabled=true;
 }
 async function clarifyFit(plan,command,source) {
-  const token={controller:new AbortController(),book:state};
+  const token={controller:new AbortController(),book:state,voiceText:source==='voice'?command:''};
   pendingFit=token;
   state.pendingConfirmation=false;
   clearTimeout(restartTimer);
@@ -808,7 +979,7 @@ async function clarifyFit(plan,command,source) {
   }
   const result=await requestFit(plan,token.controller.signal);
   if(pendingFit!==token)return false;
-  cancelFit();
+  cancelFit(false);
   if(token.book!==state || crossTabConflict || (source==='voice'&&!sessionWanted))return false;
   return runCommand(command,source,{resolved:result});
 }
@@ -847,7 +1018,11 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
       if(plan.text && navigator.onLine!==false)return clarifyFit(plan,command,source);
       state=plan.result;
     }else state = deskCommand(state,command,askedKey,context);
-    if(source==='voice' && state.needsClarification?.length && (!$('command-input').value.trim() ||
+    if (invalidMobile && (state.pendingConfirmation || state.orders.length > prev.orders.length ||
+        (state.lastIntent==='confirm' && !state.draft))) {
+      state=prev; render(); $('customer-mobile').reportValidity(); return false;
+    }
+    if(source==='voice' && !fieldQuestion() && state.needsClarification?.length && (!$('command-input').value.trim() ||
         $('command-input').dataset.recovery===$('command-input').value)){
       $('command-input').value=command;
       $('command-input').dataset.recovery=command;
@@ -874,15 +1049,20 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
     const next=nextReading(state);
     if(next&&source!=='controls')guide=FIELDS.indexOf(next);
     if(guide<0)guide=0;
-    if (!persist() && crossTabConflict) {
+    const stored = persist();
+    if (!stored && crossTabConflict) {
       state=prev; lastChanges={}; customFeedback='crossTab';render();return false;
+    }
+    if (waConnection === 'ready' && waToken && !invalidMobile) {
+      const order = newRecipient(prev, state, stored, inPractice());
+      if (order) void sendConfirmed(order);
     }
     trackTrial(trial,state,source,performance.now());
     render();
     if(state.lastIntent==='list'){
       orderFilter='all';renderOrders();showView('orders');
     } else if(['draft','repeat','open','edit','confirm','undo'].includes(state.lastIntent))showView('sheet',false);
-    if ((source==='voice' && preferences.autoReadback) || speak) say(feedbackMessage());
+    if ((source==='voice' && preferences.autoReadback) || speak) say(source==='voice' ? spokenFeedback() : feedbackMessage());
     return !state.needsClarification?.length;
   } catch (error) {
     console.error('Naap could not process a command.',error);
@@ -902,8 +1082,9 @@ function renderSpeech() {
   const question=nextReading(state);
   const nextAsked=question&&(!state.needsClarification?.length||state.pendingField===question.key);
   $('speech-question').hidden=!nextAsked;
+  if(nextAsked && fieldQuestion() && !state.pendingCheck && !customFeedback) $('fit-feedback').hidden=true;
   askedKey=nextAsked?question.key:null;
-  if(nextAsked) $('speech-question').textContent=words('Next, '+question.label.toLowerCase()+' in inches? Say the number or name a different field.',
+  if(nextAsked) $('speech-question').textContent=fieldQuestion() || words('Next, '+question.label.toLowerCase()+' in inches? Say the number or name a different field.',
     'अब '+question.hi+' कितने इंच? अंक बोलें या दूसरे नाप का नाम लें।');
   $('type-toggle').setAttribute('aria-label',t('typeNow'));
   $('voice-disclosure').textContent=provider.sarvam?words('Mic clips go to Sarvam. Naap saves no audio.','आवाज़ Sarvam को जाती है। Naap ऑडियो सेव नहीं करता।'):'';
@@ -939,7 +1120,7 @@ function renderSpeech() {
   $('voice-error').hidden=!voiceErrorKey;
   if(voiceErrorKey) $('voice-error').textContent=t(voiceErrorKey);
 }
-function restartListening(delay=350) {
+function restartListening(delay=provider.sarvam ? 100 : 350) {
   clearTimeout(restartTimer);
   if (pendingFit || !sessionWanted || speaking || !provider.available) return;
   speechStatus='restarting';
@@ -1011,6 +1192,17 @@ function beginListening() {
     if(instance!==recognition || speaking) return;
     starting=false;listening=false;
     if(['no-speech','aborted'].includes(event.error) && !provider.sarvam && sessionWanted) return quietBrowser();
+    // A single quiet clip or an empty transcript needn't end the fitting.
+    // Never automatically replay audio or retry network and quota failures.
+    if(event.error==='no-speech' && provider.sarvam && !instance.manual &&
+       sessionWanted && !state.pendingConfirmation && !silenceRestarts && !gotInput) {
+      ++silenceRestarts;
+      clearTimeout(startWatch);
+      recognition=null;
+      turns.cancel();
+      restartListening(150);
+      return;
+    }
     if(event.error==='too-long' && event.transcript){
       const field=$('command-input');
       if(!field.value.trim()||field.dataset.recovery===field.value){
@@ -1086,7 +1278,7 @@ function say(text) {
   speechSynthesis.cancel();
   const utterance=new SpeechSynthesisUtterance(text);
   utterance.lang=preferences.language==='hi'?'hi-IN':'en-IN';
-  utterance.rate=preferences.language==='hi'?.88:.94;
+  utterance.rate=state.pendingConfirmation ? (preferences.language==='hi'?.88:.94) : 1;
   const voices=speechSynthesis.getVoices();
   const preferred=voices.find(v=>v.lang.toLowerCase()===utterance.lang.toLowerCase()) || voices.find(v=>v.lang.toLowerCase().startsWith(utterance.lang.slice(0,2)));
   if(preferred) utterance.voice=preferred;
@@ -1097,7 +1289,7 @@ function say(text) {
     if(failed) showToast(t('playbackFail'));
     speechStatus='idle';renderSpeech();
     // Leave a gap after TTS so the recognizer cannot hear its own tail.
-    if(sessionWanted) restartListening(700);
+    if(sessionWanted) restartListening(provider.sarvam ? 320 : 700);
   };
   utterance.onend=()=>finish();
   utterance.onerror=()=>finish(true);
@@ -1241,18 +1433,23 @@ function openAbout() {
 }
 function changeLanguage(language) {
   preferences.language=language;
+  const current=new URL(location.href);
+  if(current.searchParams.has('lang')) {
+    current.searchParams.set('lang',language);
+    history.replaceState(null,'',current);
+  }
   preferences.speechLanguage=language==='hi'?'hi-IN':'en-IN';
   stopVoice();
   translateInterface();persist();render();
 }
 
 loadBook();
-if (practiceRoute && !savedRaw && !storageProblem) {
-  if (new URLSearchParams(location.search).get('lang')==='hi') {
-    preferences.language='hi'; preferences.speechLanguage='hi-IN';
-  }
-  seedPractice();
+const requestedLanguage = new URLSearchParams(location.search).get('lang');
+if (['en','hi'].includes(requestedLanguage)) {
+  if (!savedRaw || requestedLanguage!==preferences.language) preferences.speechLanguage=requestedLanguage==='hi'?'hi-IN':'en-IN';
+  preferences.language=requestedLanguage;
 }
+if (practiceRoute && !savedRaw && !storageProblem) seedPractice();
 if(!state.draft&&currentOrder())guide=fieldsFor(currentOrder()).indexOf(primaryField(currentOrder()));
 makeMeasurementRows();
 showView('sheet',false);
@@ -1268,7 +1465,7 @@ $('auto-readback').addEventListener('change',event=>{
   preferences.autoReadback=event.target.checked;persist();
   if(!preferences.autoReadback && speaking){
     speechEpoch++;clearTimeout(speechTimer);speaking=false;if(hasSynthesis)speechSynthesis.cancel();
-    if(sessionWanted)restartListening(700);else{speechStatus='idle';renderSpeech();}
+    if(sessionWanted)restartListening(provider.sarvam ? 320 : 700);else{speechStatus='idle';renderSpeech();}
   }
 });
 $('mic-button').addEventListener('click',()=>{
@@ -1279,7 +1476,7 @@ $('mic-button').addEventListener('click',()=>{
       clearTimeout(speechTimer);
       speaking=false;
       if(hasSynthesis) speechSynthesis.cancel();
-      restartListening(700);
+      restartListening(provider.sarvam ? 320 : 700);
     } else if(listening && provider.canSend) recognition?.stop();
     return;
   }
@@ -1396,7 +1593,7 @@ $('job-note').addEventListener('keydown',event=>{if(event.key==='Enter')event.ta
 $('repeat-button').addEventListener('click',()=>{const o=currentOrder();if(o){runCommand('repeat order '+o.id,'controls');goToSheet();}});
 $('slip-button').addEventListener('click',()=>{const o=currentOrder();if(o)openOrderDialog(o.id);});
 $('practice-button').addEventListener('click',loadPractice);
-$('clear-practice').addEventListener('click',()=>{if(practiceRoute)location.assign('./');else clearPractice();});
+$('clear-practice').addEventListener('click',()=>{if(practiceRoute)location.assign('./?book=1&lang='+preferences.language);else clearPractice();});
 $('about-button').addEventListener('click',openAbout);
 $('dialog-close').addEventListener('click',closeDialog);
 $('details-dialog').addEventListener('click',event=>{if(event.target===$('details-dialog')){const rect=event.target.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)closeDialog();}});
@@ -1655,5 +1852,20 @@ function renderTrial(){
     element('button',{type:'button',text:t(result?'close':'stopTask'),onclick:()=>{trial=null;render();}}));
 }
 
+$('customer-mobile').addEventListener('input',editMobile);
+$('customer-mobile').addEventListener('blur',renderWhatsApp);
+$('wa-connect').addEventListener('click',setupWhatsApp);
+$('wa-share').addEventListener('click',openWhatsApp);
 $('atelier').hidden=false;
 $('opening').remove();
+
+// A fresh start never silently replaces an existing draft. Consume the
+// one-time link so a reload returns to the active slip.
+const startup = new URL(location.href);
+if (startup.searchParams.get('book')==='1' && startup.searchParams.get('new')==='1') {
+  startup.searchParams.delete('new');
+  history.replaceState(null,'',startup);
+  if (!practiceRoute && !storageProblem && !startup.searchParams.has('whatsapp')) requestNewFitting();
+}
+if (waToken) void checkWhatsApp();
+if (new URLSearchParams(location.search).get('whatsapp') === 'setup') setupWhatsApp();

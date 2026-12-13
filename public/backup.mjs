@@ -1,11 +1,12 @@
 import { fieldsFor, validGarment, maxInches } from './garments.mjs';
+import { validMobile } from './mobile.mjs';
 import { createInitialState } from './core.mjs';
 
 // Older exports pretty-printed the entire undo history, including order snapshots.
 // Check the file size before reading it as well as here, before parsing.
 export const MAX_BACKUP_BYTES = 24 * 1024 * 1024;
 
-const BASE_KEYS = ['customer', 'garment', 'dueDate', 'measurements', 'notes', 'basis', 'copiedFrom'];
+const BASE_KEYS = ['customer', 'mobile', 'garment', 'dueDate', 'measurements', 'notes', 'basis', 'copiedFrom'];
 const ORDER_KEYS = new Set([...BASE_KEYS, 'id', 'status', 'version', 'versions', 'demo', 'createdAt', 'updatedAt']);
 const VERSION_KEYS = new Set([...BASE_KEYS, 'version', 'confirmedAt', 'source']);
 const DRAFT_KEYS = new Set([...BASE_KEYS, 'orderId', 'baseVersion']);
@@ -81,6 +82,10 @@ function fitting(raw, draft = false) {
     && ((draft && customer === '') || /^[\p{L}\p{M}][\p{L}\p{M} .’'-]*$/u.test(customer)), 'Invalid customer name.');
   check(validGarment(garment) && typeof notes === 'string' && notes.length <= 300 && !UNSAFE_NOTE.test(notes), 'Invalid garment or notes.');
   const record = { customer, garment, notes, dueDate: dueDate(raw.dueDate), measurements: measurements(raw.measurements, garment, draft) };
+  if (raw.mobile !== undefined) {
+    check(validMobile(raw.mobile), 'Invalid mobile number.');
+    record.mobile = raw.mobile;
+  }
   if (basis !== undefined) {
     check(['body', 'finished', 'unspecified'].includes(basis), 'Invalid measurement convention.');
     record.basis = basis;
@@ -112,7 +117,7 @@ function readOrder(raw) {
     return { ...snapshot, version: version.version, confirmedAt: timestamp(version.confirmedAt), source: version.source };
   });
   const latest = versions.at(-1);
-  check(latest.customer === record.customer && latest.dueDate === record.dueDate && latest.notes === record.notes
+  check(latest.customer === record.customer && latest.mobile === record.mobile && latest.dueDate === record.dueDate && latest.notes === record.notes
     && (latest.basis ?? 'unspecified') === (record.basis ?? 'unspecified')
     && sameMeasurements(latest.measurements, record.measurements), 'Current order differs from its latest confirmed version.');
   const createdAt = timestamp(raw.createdAt);
