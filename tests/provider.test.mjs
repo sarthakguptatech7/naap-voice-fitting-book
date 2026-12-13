@@ -39,6 +39,8 @@ test('tap mode only enables send for a live utterance and survives an automatic 
   const mode=element('provider-controls #send-options select');
   mode.value='tap';
   mode.onchange();
+  paint('idle');
+  assert.match(view.hint.textContent, /tap Send now/);
   paint('starting');
   const a=p.create();
   assert.equal(a.manual,true);

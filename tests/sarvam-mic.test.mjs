@@ -142,6 +142,7 @@ test('permission denied, missing microphone, interrupted recording and silence r
   assert.equal(h.calls.length, 0);
   const silent = setup();
   await silent.start();
+  silent.feed(160, 0);
   assert.equal([...silent.timers.values()][0].ms, 25000);
   silent.expire();
   assert.deepEqual(silent.events, ['start', 'no-speech', 'end']);
@@ -334,4 +335,54 @@ test('late transcripts are discarded on cancellation or upload timeout', async (
     assert.deepEqual(h.events, abort ? ['start', 'upload'] : ['start', 'upload', 'sarvam-failed', 'end']);
     assert.equal(h.timers.size, 0);
   }
+});
+
+test('a connected worklet without audio falls back before prompting the user to speak', async () => {
+  const h = setup();
+  await h.start();
+  assert.deepEqual(h.events, []);
+  assert.equal([...h.timers.values()][0].ms, 2400);
+  h.expire();
+  assert.deepEqual(h.events, []);
+  h.feed(150, 0);
+  assert.deepEqual(h.events, ['start']);
+  h.feed(450);
+  h.feed(1400, 0);
+  await settle();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.events.at(-1), 'end');
+  assert.equal(h.timers.size, 0);
+});
+
+test('a mic that delivers no frames on either path closes without prompting or sending', async () => {
+  const h = setup();
+  await h.start();
+  h.expire();
+  assert.equal([...h.timers.values()][0].ms, 3000);
+  h.expire();
+  assert.deepEqual(h.events, ['audio-capture', 'end']);
+  assert.equal(h.track.stopped, true);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.timers.size, 0);
+});
+
+test('a session remembers a failed worklet so later turns do not wait again', async () => {
+  const h = setup();
+  const session = createSarvamSession(h.env);
+  const first = session.create();
+  first.start();
+  await settle();
+  h.expire();
+  first.abort();
+  h.track.stopped = false;
+  const next = session.create();
+  next.start();
+  await settle();
+  assert.equal([...h.timers.values()][0].ms, 3000);
+  h.feed(320);
+  next.stop();
+  await settle();
+  assert.equal(h.calls.length, 1);
+  session.close();
+  assert.equal(h.timers.size, 0);
 });
