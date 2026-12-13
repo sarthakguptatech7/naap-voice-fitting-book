@@ -4,7 +4,7 @@
 
 Sarthak Gupta · ZwightX AI Labs · Solo finalist, India Runs on Voice · Scaler × Wispr Flow
 
-[Try the practice book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) · [Open your own book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/) · [Finale walkthrough](docs/finale.md) · [Field checks](docs/field-check.md)
+[Try the practice book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) · [Open your own book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?book=1) · [Finale walkthrough](docs/finale.md) · [Field checks](docs/field-check.md)
 
 Ravi wants another kurta with the sleeve a quarter inch shorter. The tailor has both hands on the tape. Which number should reach the person stitching each garment?
 
@@ -93,6 +93,20 @@ Ravi ka kurta dikhao
 ```
 
 Naap records length, chest, waist, shoulder and sleeve in inches. State whether the values describe the body or the finished garment. Where a flat width could be confused with a circumference, record the convention in the note and verify it with the person stitching. The tailor still decides ease, seam allowance, pattern and fit. Review the slip before sharing, copying or printing it.
+
+## Try a fitting
+
+The [home page](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/) shows a fictional fitting in Hindi and English. Select a phrase to try the same measurement logic the book uses. The example has no microphone or messaging access and never opens the shop's records.
+
+In a new fitting, say “New kurta for Ravi, chest 38, waist 36, shoulder 17, sleeve 23.” Say “Length only” and wait for the question. Answer “10, 10 only”. The repeated answer fills Length once, leaving the other four values intact. This deliberately short length is a test input. Say “Read back” to check the draft before confirming.
+
+Straightforward replies stay local after transcription. If just one measurement is missing, or the tailor explicitly names a blank field, a more conversational answer can include that field's key in a request to the existing interpreter. A reply must match the exact number and field independently checked in the browser. Ambiguous or missing numbers require clarification.
+
+## Optional WhatsApp slips
+
+Use [Connect WhatsApp](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?whatsapp=setup) on a personal computer with Node.js and [wacli](https://wacli.sh). Run the downloaded helper in a private terminal, scan the linked-device QR on your phone and use the new Naap tab. The helper accepts the published Naap origin only. Close it with Ctrl+C and unlink the device in WhatsApp to sign out. The unofficial CLI may sync chat data locally. Automated messaging can lead to account restrictions.
+
+With customer permission, enter their mobile number and check it before confirming. When linked, a new confirmed order sends the whole slip, including notes. Drafts, edits, practice orders, reloaded pages and restored orders never trigger a send. After an uncertain response check the chat before sharing manually. Mobile numbers are included in local backups.
 
 ## Natural dictation
 

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { publicPage } from './page-route.mjs';
 import { Readable } from 'node:stream';
 import { fitApi, fitBudget } from './interpret-api.mjs';
 import { speechApi, localBudget } from './speech-api.mjs';
@@ -17,7 +18,7 @@ const types = {
   '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.pdf': 'application/pdf',
-  '.mp4': 'video/mp4'
+  '.mp4': 'video/mp4', '.webp': 'image/webp'
 };
 
 export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, send, fitKey=process.env.OPENROUTER_API_KEY, sendFit}={}) {
@@ -53,7 +54,7 @@ export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, send,
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(req.method === 'HEAD' ? '' : JSON.stringify({ status: 'ok', app: 'Naap' })); return;
     }
-    const requested = pathname === '/' ? '/index.html' : pathname === '/demo' ? '/demo.html' : pathname;
+    const requested = publicPage({ pathname, searchParams: new URL(req.url, 'http://localhost').searchParams });
     const target = path.resolve(root, '.' + requested);
     const relative = path.relative(root, target);
     if (relative.startsWith('..') || path.isAbsolute(relative) || requested.includes('\0')) {
