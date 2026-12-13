@@ -1,8 +1,11 @@
-// The build inserts speech-api.mjs and the public asset table in one ESM module.
+// The build inserts both backend modules and the public asset table in one ESM module.
 // No configuration or private files enter the asset table.
 export default {
   async fetch(request, env) {
     const {pathname}=new URL(request.url);
+    if(pathname==='/api/interpret') {
+      return fitApi(request,{key:env.OPENROUTER_API_KEY,reserve:env.DB && fitBudget(env.DB)});
+    }
     if(pathname==='/api/speech') {
       return speechApi(request,{key:env.SARVAM_API_KEY,reserve:env.DB && hostedBudget(env.DB)});
     }
