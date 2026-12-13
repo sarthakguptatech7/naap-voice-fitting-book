@@ -99,7 +99,7 @@ function readOrder(raw) {
   object(raw, ORDER_KEYS);
   const id = orderId(raw.id);
   const record = fitting(raw);
-  check(['open', 'ready'].includes(raw.status) && (raw.demo === undefined || typeof raw.demo === 'boolean'));
+  check(['open', 'ready', 'delivered'].includes(raw.status) && (raw.demo === undefined || typeof raw.demo === 'boolean'));
   check(Array.isArray(raw.versions) && raw.versions.length > 0 && raw.versions.length === raw.version, 'Incomplete version history.');
   const versions = raw.versions.map((version, index) => {
     object(version, VERSION_KEYS);

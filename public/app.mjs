@@ -1,3 +1,6 @@
+import { nextReading, deskCommand, hasDraftDetails, listOrders, countsFor, dueLabel, dayOffset, localDay } from './workday.mjs';
+import { kurtaDiagram, measurementGlyph, emptyBookArt } from './kurta.mjs';
+import { editDigits, validInches } from './keypad.mjs';
 import { checkPanel } from './pass.mjs';
 import { seedPracticeBook } from './check.mjs';
 import { beginTrial, trackTrial } from './trial.mjs';
@@ -6,7 +9,7 @@ import { speechTurns, explicitRepeat } from './speech.mjs';
 import { speechProvider } from './provider.mjs';
 import { parseBackup, parseStoredBook, assertCanRestore, MAX_BACKUP_BYTES } from './backup.mjs';
 import { referenceFit, differences, describeFit, basisName, shareText, displayNumber } from './slip.mjs';
-import { FIELDS, createInitialState, processCommand } from './core.mjs';
+import { FIELDS, createInitialState } from './core.mjs';
 
 const practiceRoute = new URLSearchParams(location.search).get('practice') === '1';
 const STORAGE_KEY = practiceRoute ? 'naap.practice.v1' : 'naap.fitting-book.v1';
@@ -24,6 +27,8 @@ const provider = speechProvider({
 let transcriptProvider = '';
 const hasSynthesis = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
 let trial = null;
+let askedKey=null;
+let orderFilter='all', guide=0, padIndex=0, buffer='', firstKey=true;
 let state = createInitialState();
 let preferences = { language:'en', speechLanguage:'en-IN', autoReadback:true };
 let practiceBook = false;
@@ -51,6 +56,8 @@ let gotInput = false;
 let startWatch;
 const turns = speechTurns({
   onPreview(text) {
+    document.querySelector('.transcript-box').hidden=!text && (!state.lastTranscript || !['voice','text'].includes(latestSource));
+    $('last-transcript').hidden=!!text;
     $('interim-transcript').textContent=text;
     $('interim-transcript').hidden=!text;
   },
@@ -147,24 +154,137 @@ function persist() {
   }
 }
 
-function makeMeasurementRows() {
-  $('measurement-rows').replaceChildren(...FIELDS.map((field,index) => {
-    const input = element('input',{id:`value-${field.key}`,type:'text',inputmode:'decimal',autocomplete:'off',maxlength:'8',placeholder:'—','aria-label':`${field.label} in inches`,disabled:true});
-    input.addEventListener('change', () => {
-      const value = input.value.trim();
-      if (!value) { render(); return; }
-      runCommand(`${field.key} ${value}`, 'controls');
-      const accepted=currentItem()?.measurements[field.key];
-      input.value=finite(accepted)?number(accepted):'';
-    });
-    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
-    return element('div',{class:'measurement-row',id:`row-${field.key}`},[
-      element('div',{class:'measurement-label'},[element('div',{},[element('strong',{id:`label-${field.key}`,text:field.label}),element('small',{id:`translation-${field.key}`,text:field.hi})])]),
-      element('div',{class:'measurement-value'},[input]),
-      element('div',{class:'measurement-change',id:`change-${field.key}`,text:'—'})
+function makeMeasurementRows(){
+  $('empty-illustration').innerHTML=emptyBookArt();
+  $('measurement-rows').replaceChildren(...FIELDS.map((field,i)=>{
+    const key=field.key;
+    const glyph=element('span',{class:'small-garment'});
+    glyph.innerHTML=measurementGlyph(key);
+    const action=element('button',{type:'button',class:'measure-name',onclick:()=>openPad(i)},[
+      glyph,element('span',{},[element('b',{id:'label-'+key}),element('small',{id:'translation-'+key})])
     ]);
+    const input=element('button',{class:'value-cell',id:'value-'+key,type:'button',onclick:()=>openPad(i)});
+    const adjust=step=>element('button',{type:'button',class:'adjust',id:(step>0?'more-':'less-')+key,
+      text:step>0?'+¼':'−¼', onclick:()=>stepField(i,step)});
+    const row=element('div',{class:'measurement-row',id:'row-'+key},[
+      action,element('span',{class:'delta',id:'change-'+key}),adjust(-.25),input,adjust(.25)
+    ]);
+    row.addEventListener('pointerenter',event=>{ if(event.pointerType==='mouse') focusGuide(i); });
+    row.addEventListener('focusin',()=>focusGuide(i));
+    return row;
   }));
 }
+
+function focusGuide(index){
+  guide=index;
+  const f=FIELDS[guide], item=currentItem();
+  $('drawing').innerHTML=kurtaDiagram(f.key,item?.measurements||{},preferences.language==='hi');
+  const value=item?.measurements[f.key];
+  $('caption').textContent=fieldLabel(f)+(finite(value)?'  ·  '+displayNumber(value)+'″':'');
+  FIELDS.forEach((field,i)=>$('row-'+field.key).classList.toggle('guided',i===index));
+}
+
+function paintRows(item,draft,isSaved,changes) {
+  const readOnly=isSaved||crossTabConflict;
+  for (const f of FIELDS) {
+    const key=f.key, value=item?.measurements[key], field=fieldLabel(f);
+    const cell=$('value-'+key), row=$('row-'+key), filled=finite(value);
+    cell.textContent=filled?displayNumber(value)+'″':'—';
+    cell.setAttribute('aria-label',field+' · '+(filled?cell.textContent:words('Enter inches','इंच में भरें')));
+    cell.disabled=readOnly;
+    row.querySelector('.measure-name').disabled=readOnly;
+    for(const dir of ['less','more']){
+      const b=$(dir+'-'+key);
+      b.hidden=isSaved;
+      b.disabled=readOnly||!filled||(dir==='less'?value<=1:value>=100);
+      b.setAttribute('aria-label',field+(dir==='less'?words(' minus ¼ inch',' ¼ इंच कम'):words(' plus ¼ inch',' ¼ इंच अधिक')));
+    }
+    const change=changes[key], was=change?.from;
+    row.classList.toggle('filled',filled);
+    row.classList.toggle('changed',filled && finite(was) && was!==value);
+    $('change-'+key).textContent=filled&&finite(was)&&was!==value?displayNumber(was)+'″ →':filled?'✓':'';
+  }
+  const total=FIELDS.length-missingFields().length;
+  $('measure-count').textContent=total+'/5  ·  '+words('inches','इंच');
+  focusGuide(guide);
+}
+
+function stepField(i,step){
+  const f=FIELDS[i], value=state.draft?.measurements[f.key];
+  if(!finite(value)) return;
+  fieldCommand(f.key+' '+(value+step));
+  focusGuide(i);
+}
+
+function ensureDraft() {
+  if(state.draft) return true;
+  if(currentOrder()||crossTabConflict) return false;
+  return runCommand('new kurta','controls');
+}
+function fieldCommand(command){
+  if(!ensureDraft()) return false;
+  return runCommand(command,'controls');
+}
+
+function inputName(){
+  const name=$('customer-input').value.trim();
+  if(!name||currentItem()?.customer) return true;
+  if(!/^[\p{L}\p{M} .’'\-]+$/u.test(name)){
+    showToast(words('Choose the matching slip or enter a name.','पर्ची चुनें या नाम लिखें।'));return false;
+  }
+  if(!ensureDraft()) return false;
+  const ok=runCommand('customer '+name,'controls');
+  if(ok && state.draft?.customer){ $('customer-input').value=''; $('prior-fits').hidden=true; return true; }
+  return false;
+}
+
+function openPad(i){
+  if(crossTabConflict || (!state.draft && currentOrder())) return;
+  if(!inputName()) return;
+  stopVoice();
+  focusGuide(i);
+  const f=FIELDS[i], old=state.draft?.measurements[f.key];
+  padIndex=i; buffer=''; firstKey=true;
+  $('pad-title').textContent=fieldLabel(f)+'  ·  '+words('inches','इंच');
+  $('pad-saved').textContent=finite(old)?words('Current ','अभी ')+displayNumber(old)+'″':(i+1)+' / 5';
+  $('pad-close').setAttribute('aria-label',t('close'));
+  $('digits').replaceChildren(...['1','2','3','4','5','6','7','8','9','.','0','erase','¼','½','¾'].map(k=>
+    element('button',{type:'button',class:['¼','½','¾'].includes(k)?'fraction':'',text:k==='erase'?'⌫':k,
+      'aria-label':k==='erase'?words('Delete digit','अंक हटाएँ'):k,onclick:()=>digit(k)})));
+  renderPad();
+  if(!$('pad').open) $('pad').showModal();
+  $('pad-close').focus({preventScroll:true});
+}
+function digit(key){
+  const v=state.draft?.measurements[FIELDS[padIndex].key];
+  if(firstKey && finite(v) && ['¼','½','¾','.','erase'].includes(key)) buffer=key==='.'?String(Math.trunc(v)):String(v);
+  firstKey=false;
+  buffer=editDigits(buffer,key);
+  renderPad();
+}
+function nextMissing(){
+  return FIELDS.findIndex((f,i)=>i!==padIndex && !finite(state.draft?.measurements[f.key]));
+}
+function renderPad(){
+  const valid=validInches(buffer);
+  $('pad-value').textContent=valid?displayNumber(+buffer)+'″':buffer||'—';
+  $('pad-help').textContent=buffer&&!valid?words('Enter 1 to 100 in steps of ¼ inch.','1 से 100 तक, ¼ इंच के अंतर में।'):words('Use ¼, ½ or ¾ for fractions.','चौथाई, आधा या पौना जोड़ें।');
+  $('pad-next').disabled=!valid;
+  const next=nextMissing();
+  $('pad-next').textContent=next===-1?words('Apply','दर्ज करें'):words('Next','अगला')+' · '+fieldLabel(FIELDS[next])+' →';
+}
+function applyPad(){
+  if(!validInches(buffer))return;
+  const key=FIELDS[padIndex].key, value=Number(buffer);
+  if(!fieldCommand(key+' '+value) || state.draft?.measurements[key]!==value) {
+    $('pad').close();focusGuide(padIndex);$('fit-feedback').scrollIntoView({block:'nearest'});return;
+  }
+  const next=nextMissing();
+  if(next!==-1)openPad(next);
+  else { $('pad').close();focusGuide(padIndex); }
+}
+
+
 function translateInterface() {
   document.documentElement.lang = preferences.language === 'hi' ? 'hi' : 'en';
   document.body.dataset.language = preferences.language;
@@ -173,12 +293,13 @@ function translateInterface() {
   $('lang-hi').classList.toggle('active',preferences.language === 'hi');
   $('lang-en').setAttribute('aria-pressed',String(preferences.language === 'en'));
   $('lang-hi').setAttribute('aria-pressed',String(preferences.language === 'hi'));
-  $('customer-input').placeholder = t('namePlaceholder');
+  $('customer-input').placeholder=state.orders.length?t('namePlaceholder'):words('e.g. Meera','जैसे मीरा');
   $('search').placeholder=t('search');
   $('job-note').placeholder=t('notePlaceholder');
   $('backup-button').setAttribute('aria-label',t('backupTitle'));
   $('undo-button').setAttribute('aria-label',t('undo'));
   $('command-input').placeholder = t('commandPlaceholder');
+  $('input-help').textContent=t('typeInstead');
   $('dialog-close').setAttribute('aria-label',t('close'));
   $('due-date').setAttribute('aria-label',words('Delivery date','देने की तारीख'));
   $('speech-language').value = preferences.speechLanguage;
@@ -202,6 +323,12 @@ function readFit() {
 function localizedProblem(problem) {
   if (preferences.language !== 'hi') return problem;
   const translations = {
+    'Save or discard the draft before changing the order status.':'पहले ड्राफ्ट सेव करें या हटाएँ।',
+    'Select an order before changing its status.':'पहले पर्ची चुनें।',
+    'Mark this order ready before marking it delivered.':'देने से पहले ऑर्डर तैयार करें।',
+    'Reopen this delivered order before marking it ready.':'पहले दिए गए ऑर्डर को फिर खोलें।',
+    'This order is already marked delivered.':'यह ऑर्डर दिया जा चुका है।',
+    'This order is already in work.':'इस ऑर्डर पर काम चल रहा है।',
     'No words were received. Your job is unchanged.':'कोई निर्देश नहीं मिला। आपका काम नहीं बदला।',
     'That command is too long. Please give one short instruction.':'निर्देश लंबा है। एक छोटा निर्देश दें।',
     'Naap currently records inches only. Please convert and say the measurement explicitly in inches; nothing was changed.':'Naap अभी केवल इंच में नाप रखता है। इंच में सही नाप बोलें। कुछ नहीं बदला गया।',
@@ -265,6 +392,12 @@ function feedbackMessage() {
         'New kurta for '+d.customer+' from '+d.copiedFrom.orderId+'. Say a change or ask for a review.';
     }
     if (state.lastIntent==='draft' && state.draft) {
+      const next=nextReading(state);
+      if (next && latestSource==='voice' && !/^(notes?|नोट|due|तारीख)\s/iu.test(state.lastTranscript)){
+        const changed=FIELDS.filter(f=>lastChanges[f.key]);
+        const prefix=changed.length?changed.map(f=>fieldLabel(f)+' '+number(lastChanges[f.key].to)).join(', '):state.draft.customer;
+        return prefix+words('. Next, '+next.label.toLowerCase()+' in inches?', '। अब '+next.hi+' कितने इंच?');
+      }
       const item=state.draft, hi=preferences.language==='hi';
       if (/^(?:notes?|नोट)\s/iu.test(state.lastTranscript)) return t('notesLabel')+' · '+item.notes;
       const changed=FIELDS.filter(f=>finite(lastChanges[f.key]?.from));
@@ -289,6 +422,8 @@ function feedbackMessage() {
   if (state.lastIntent === 'discard') return 'ड्राफ्ट हटा दिया गया। पक्के नाप सुरक्षित हैं। “वापस” बोलकर ड्राफ्ट वापस ला सकते हैं।';
   if (state.lastIntent === 'unchanged') return 'ये नाप ड्राफ्ट में पहले से हैं। “नाप सुनाओ” बोलकर जाँचें।';
   if (state.lastIntent === 'list') return state.orders.length ? `${state.orders.length} पक्की पर्चियाँ हैं। ${state.orders.map(o=>`${o.id}, ${o.customer}`).join('। ')}` : 'अभी कोई पक्की पर्ची नहीं है।';
+  if (state.lastIntent === 'delivered')return item.customer+' का कुर्ता दे दिया।';
+  if (state.lastIntent === 'reopen')return item.customer+' का काम फिर शुरू हुआ।';
   if (state.lastIntent === 'ready') return `${item?.customer ?? ''} की पर्ची तैयार है। पुराने नाप नहीं बदले।`;
   if (state.lastIntent === 'demo') return t('practiceToast');
   return state.lastIntent === 'idle' ? t('emptyPrompt') : state.message;
@@ -310,41 +445,56 @@ function render() {
   const wholeChanges=renderFitting(item,draft,order);
   renderCoach();
   renderTrial();
-  const status = $('sheet-status');
-  status.textContent = t(state.pendingConfirmation ? 'reviewed' : draft ? 'pending' : isSaved ? 'saved':'newFitting');
-  status.className = `sheet-status ${state.pendingConfirmation || draft ? 'pending' : isSaved ? 'saved':''}`;
   $('sheet-heading').textContent = item?.customer || t('yourNextFitting');
   $('customer-form').hidden = Boolean(item?.customer);
-  $('fitting-meta').hidden = !item;
+  $('rename').hidden=!(draft?.customer && !draft.orderId && !draft.copiedFrom);
+  $('rename').textContent=words('Edit name','नाम बदलें');
   $('garment-label').textContent = t('garmentLabel');
-  $('revision-label').textContent = draft ? `${t('draft')}${draft.baseVersion ? ` · v${draft.baseVersion + 1}`:''}` : order ? `${order.id} · v${order.version}` : '';
-  $('due-row').hidden = !item;
+  $('revision-label').textContent = draft ? (draft.orderId?draft.orderId+' · v'+(draft.baseVersion+1):'') : order ? `${order.id} · v${order.version}` : '';
+  const canChange=!isSaved&&!crossTabConflict;
+  $('fitting-meta').hidden=!item?.customer;
+  $('due-row').hidden=false;
+  $('fit-type').hidden=false;
+  $('notes-row').hidden=false;
+  $('job-note').hidden=isSaved;
+  $('confirmed-note').hidden=!isSaved;
+  $('confirmed-note').textContent=item?.notes||'—';
+  $('job-note').placeholder=words('e.g. Blue linen, two side pockets','जैसे नीला लिनन, दो साइड जेब');
   if (document.activeElement !== $('due-date')) $('due-date').value = item?.dueDate || '';
-  $('due-date').disabled = !draft;
-  for (const field of FIELDS) {
-    const value = item?.measurements[field.key];
-    const input = $(`value-${field.key}`);
-    if (document.activeElement !== input) input.value = finite(value) ? number(value) : '';
-    input.disabled = !draft;
-    const change = wholeChanges[field.key];
-    $(`row-${field.key}`).classList.toggle('changed',Boolean(change && draft));
-    const target = $(`change-${field.key}`);
-    if (change && draft) {
-      target.replaceChildren(element('span',{class:'change-values',text:`${displayNumber(change.from)} → ${displayNumber(change.to)}`}),element('span',{class:'change-kind',text:finite(change.from) ? (change.to > change.from ? '+' : '') + number(change.to-change.from) + '″' : t('newValue')}));
-    } else if (finite(value)) {
-      target.replaceChildren(element('span',{class:'check-mark',text:isSaved ? '✓' : '·'}),element('span',{class:'change-kind',text:isSaved ? t('saved').toLowerCase() : t('unchanged')}));
-    } else target.textContent = '—';
-  }
+  $('due-date').hidden=isSaved;
+  $('due-text').hidden=!isSaved;
+  $('due-text').textContent=item?.dueDate?dateLabel(item.dueDate,true):words('No date','तारीख नहीं रखी');
+  $('due-date').disabled=!canChange; $('basis').disabled=!canChange;
+  $('tomorrow').hidden=$('in-week').hidden=!canChange;
+  $('job-note').disabled=!canChange;
+  $('discard-button').hidden=!draftUsed();
+  $('discard-button').textContent=words('Discard','हटाएँ');
   $('undo-button').disabled = !state.undoStack?.length;
+  document.body.dataset.job=isSaved?'saved':draft?'draft':'new';
+  $('customer-submit').textContent=t('startJob');
+  $('customer-input').placeholder=state.orders.length?t('namePlaceholder'):words('e.g. Meera','जैसे मीरा');
+  if(item?.customer)$('prior-fits').hidden=true;
+  $('sheet-status').textContent=isSaved?words('Work slip','पर्ची') : state.pendingConfirmation?t('reviewed'):draftUsed()?words('Draft','ड्राफ्ट'):t('newFitting');
+  renderStatus(order,isSaved);
+  paintRows(item,draft,isSaved,wholeChanges);
+
   $('review-button').disabled = !item;
   $('confirm-button').hidden = isSaved;
-  $('confirm-button').disabled = Boolean(state.pendingCheck) || !draft || crossTabConflict;
+  $('confirm-button').disabled = Boolean(state.pendingCheck) || !draft || crossTabConflict || !draft.customer || !!missingFields().length;
   $('confirm-button').firstElementChild.textContent = t(state.pendingConfirmation ? 'confirm':'saveSlip');
   $('edit-button').hidden = !isSaved;
   $('save-hint').textContent = t(state.pendingConfirmation ? 'reviewHint' : isSaved ? 'savedHint':'saveHint');
+  if(!isSaved && !state.pendingConfirmation){
+    const missing=missingFields().length;
+    $('save-hint').textContent=!item?.customer?words('Customer name needed','ग्राहक का नाम चाहिए'):
+      missing?words(missing+' still to measure',missing+' नाप बाकी'):words('All five taken','पाँचों नाप दर्ज');
+  }
   $('feedback-message').textContent = feedbackMessage();
   const feedback = $('fit-feedback');
   feedback.className = `fit-feedback${state.needsClarification?.length ? ' error-feedback' : state.pendingConfirmation ? ' review-ready' : state.lastIntent === 'confirm' ? ' saved-feedback' : ''}`;
+  feedback.hidden=!(state.needsClarification?.length||state.pendingCheck||state.pendingConfirmation||customFeedback&&customFeedback!=='demoPrompt'||state.lastIntent==='confirm');
+  $('keep-value')?.remove();
+  if(state.pendingCheck)feedback.append(element('button',{id:'keep-value',type:'button',class:'button button-outline',text:words('Keep previous','पहले जैसा रखें'),onclick:()=>runCommand('keep previous','controls')}));
   const reasons = state.needsClarification?.slice(1) || [];
   $('clarification-list').hidden = !reasons.length;
   $('clarification-list').replaceChildren(...reasons.map(reason=>element('li',{text:localizedProblem(reason)})));
@@ -352,6 +502,7 @@ function render() {
   $('last-transcript').classList.toggle('empty-transcript',!state.lastTranscript);
   $('transcript-source').hidden = !latestSource || !state.lastTranscript;
   $('transcript-source').textContent = sourceLabel(latestSource);
+  document.querySelector('.transcript-box').hidden=!state.lastTranscript || !['text','voice'].includes(latestSource);
   renderOrders();
   renderStorage();
   renderSpeech();
@@ -363,30 +514,112 @@ function sourceLabel(source) {
   if (source === 'fictional-demo') return t('practiceSource');
   return t('buttonSource');
 }
-function renderOrders() {
-  $('book-empty').hidden = state.orders.length > 0;
-  $('order-count').textContent = state.orders.length ? `${state.orders.length} ${t(state.orders.length===1 ? 'slip':'slips')}` : '';
-  $('practice-button').hidden=practiceBook;
-  $('search-box').hidden=state.orders.length===0;
-  const filter=$('search').value.toLowerCase().trim().normalize('NFKC');
-  const sorted = state.orders.filter(o=>[o.id,o.customer].some(v=>v.toLowerCase().normalize('NFKC').includes(filter))).sort((a,b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  $('matches').textContent=filter?(sorted.length ? sorted.length+' / '+state.orders.length:t('noMatches')):'';
-  $('order-list').replaceChildren(...sorted.map(order => {
-    const select = element('button',{class:'order-select',type:'button','aria-label':`${order.customer}, ${order.id}, ${t('version')} ${order.version}`},[
-      element('div',{class:'order-card-heading'},[element('span',{class:'order-id',text:order.id}),element('span',{class:'version-badge',text:`v${order.version}`})]),
-      element('h3',{text:order.customer}),
-      element('div',{class:'order-summary',text:fieldLabel(FIELDS[4])+' '+displayNumber(order.measurements.sleeve)+'″ · '+(order.copiedFrom?t('source')+' '+order.copiedFrom.orderId:dateLabel(order.createdAt))}),
-      element('div',{class:'order-meta'},[element('span',{text:preferences.language==='hi'?'कुर्ता · 5 नाप':'Kurta · 5 measurements'}),element('span',{text:order.dueDate ? `${t('due')} ${dateLabel(order.dueDate)}` : t('noDue')})])
-    ]);
-    select.addEventListener('click',()=>{ runCommand(`show order ${order.id}`,'controls'); $('fitting-workspace').scrollIntoView({behavior:reduceMotion()?'auto':'smooth',block:'start'}); });
-    const details = element('button',{type:'button',text:t('viewSlip')});
-    details.addEventListener('click',()=>openOrderDialog(order.id));
-    return element('article',{class:`order-card${state.selectedOrderId===order.id?' is-selected':''}`},[
-      select,
-      element('div',{class:'order-card-footer'},[element('span',{class:practiceBook||order.demo?'practice-tag':'',text:practiceBook||order.demo ? t('sample') : t(order.status==='ready'?'ready':'inWork')}),details])
-    ]);
-  }));
+function dateToday(){return localDay(new Date(),'Asia/Kolkata');}
+function showView(view,top=true){
+  document.body.dataset.view=view;
+  $('orders-tab').setAttribute('aria-pressed',String(view==='orders'));
+  $('sheet-tab').setAttribute('aria-pressed',String(view==='sheet'));
+  if(top && window.matchMedia('(max-width:850px)').matches)window.scrollTo(0,0);
 }
+function draftUsed(){return hasDraftDetails(state.draft);}
+function openJob(id,repeat=false){
+  if(draftUsed()) {openOrderDialog(id);return;}
+  if(state.draft && !runCommand('discard draft','controls'))return;
+  $('customer-input').value='';$('prior-fits').hidden=true;
+  if(runCommand((repeat?'repeat order ':'show order ')+id,'controls')){
+    showView('sheet');goToSheet();
+  }
+}
+function suggestFits(){
+  const q=$('customer-input').value.trim(), panel=$('prior-fits');
+  const found=q && !draftUsed()?listOrders(state.orders,{today:dateToday(),query:q}).slice(0,4):[];
+  panel.hidden=!found.length;
+  panel.replaceChildren(...found.map(o=>element('button',{type:'button',onclick:()=>openJob(o.id,true)},[
+    element('span',{text:o.customer+' · '+o.id+' · '+fieldLabel(FIELDS[4])+' '+displayNumber(o.measurements.sleeve)+'″'}),
+    element('b',{text:words('Reuse fit','यही नाप लें')+' ↗'})
+  ])));
+}
+function phaseName(status){
+  return status==='ready'?t('ready'):status==='delivered'?words('Delivered','दे दिया'):words('In work','सिलाई जारी');
+}
+function renderOrders(){
+  const hi=preferences.language==='hi', day=dateToday(), orders=state.orders;
+  const count=countsFor(orders,day);
+  $('today-long').textContent=new Intl.DateTimeFormat(hi?'hi-IN':'en-IN',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Kolkata'}).format(new Date());
+  $('book-empty').hidden=!!count.all;
+  $('order-count').textContent=count.all;
+  $('tab-count').textContent=count.all;
+  $('practice-button').hidden=practiceBook||!count.all;
+  $('search-box').hidden=!count.all;
+  $('search').setAttribute('aria-label',t('search'));
+  if(!count.all)orderFilter='all';
+  const labels={all:words('All orders','सभी ऑर्डर'),today:words('Due today','आज देने हैं'),late:words('Overdue','देरी'),work:phaseName('open'),ready:phaseName('ready'),soon:words('Upcoming','आगे के'),delivered:phaseName('delivered')};
+  const filters=$('day-tabs');
+  filters.replaceChildren(...['late','today','ready'].map(key=>element('button',{
+    type:'button',class:'day-'+key,'aria-pressed':String(orderFilter===key),disabled:!count.all,
+    onclick:()=>{orderFilter=orderFilter===key?'all':key;$('search').value='';renderOrders();}
+  },[element('b',{text:count[key]}),element('span',{text:labels[key]})])));
+  const query=$('search').value.trim();
+  const sorted=listOrders(orders,{today:day,filter:orderFilter,query});
+  $('order-summary').hidden=!count.all;
+  const menu=$('show-all');
+  menu.setAttribute('aria-label',words('Show orders','ऑर्डर चुनें'));
+  menu.replaceChildren(...['all','work','late','today','soon','ready','delivered'].map(key=>element('option',{value:key,text:labels[key]+' ('+count[key]+')'})));
+  menu.value=orderFilter;
+  $('matches').textContent=query?sorted.length+' / '+orders.length:words('By due date','तारीख के क्रम में');
+  const list=$('order-list');
+  list.replaceChildren(...sorted.map(o=>{
+    const dayType=o.status!=='open'?o.status:!o.dueDate?'none':o.dueDate<day?'late':o.dueDate===day?'today':'soon';
+    const name=element('span',{class:'row-customer',text:o.customer});
+    const detail=element('span',{class:'order-sub',text:o.id+'  ·  '+words('Kurta','कुर्ता')+'  ·  '+fieldLabel(FIELDS[4])+' '+displayNumber(o.measurements.sleeve)+'″'});
+    const due=element('span',{class:'date-stamp '+dayType,text:o.status==='open'?dueLabel(o,day,hi):phaseName(o.status)});
+    const button=element('button',{type:'button',class:'order-line',onclick:()=>openJob(o.id)},[
+      element('span',{class:'customer-initial',text:o.customer[0]?.toUpperCase()}),element('span',{class:'order-info'},[name,detail]),due
+    ]);
+    const actions=element('div',{class:'order-links'},[
+      element('button',{type:'button',text:t('viewSlip'),onclick:()=>openOrderDialog(o.id)}),
+      draftUsed()?null:element('button',{type:'button',text:words('Repeat fit ↗','फिर बनाएँ ↗'),onclick:()=>openJob(o.id,true)})
+    ]);
+    return element('article',{class:'order-card'+(state.selectedOrderId===o.id?' selected':'')},[button,actions]);
+  }));
+  if(count.all&&!sorted.length){
+    list.append(element('p',{class:'none-here',text:query?t('noMatches'):words('No orders in this group.','इस सूची में कोई ऑर्डर नहीं।')}));
+    if(query&&!draftUsed()&&/^[\p{L}\p{M} .’'\-]{1,60}$/u.test(query)){
+      list.append(element('button',{type:'button',class:'button button-outline',text:words('New kurta for ','नया कुर्ता · ')+query,onclick:()=>{
+        requestNewFitting();$('customer-input').value=query;inputName();
+      }}));
+    }else list.append(element('button',{type:'button',class:'button button-outline',text:labels.all,onclick:()=>{orderFilter='all';$('search').value='';renderOrders();}}));
+  }
+}
+
+function renderStatus(order, saved){
+  const panel=$('order-progress');
+  panel.hidden=!saved;
+  panel.replaceChildren();
+  if(!saved)return;
+  const status=order.status;
+  const advance=status==='ready'?'mark delivered':status==='open'?'mark ready':'reopen order';
+  const label=status==='ready'?words('Mark delivered','दे दिया'):status==='open'?words('Mark ready','तैयार है'):words('Reopen','फिर खोलें');
+  const change=command=>{
+    if(!currentSlip(order)||currentOrder()?.id!==order.id||state.draft)return;
+    if(runCommand(command,'controls')){
+      orderFilter='all';renderOrders();
+      showToast(order.id+' · '+order.customer+' · '+phaseName(currentOrder().status));
+    }
+  };
+  panel.append(element('span',{class:'phase '+status,text:phaseName(status)}),
+    element('button',{type:'button',class:'button button-outline',text:label,onclick:()=>change(advance)}));
+  if(status==='ready') panel.append(element('button',{type:'button',class:'reopen',text:words('Reopen','फिर खोलें'),onclick:()=>change('reopen order')}));
+}
+
+function discard(){
+  if(!state.draft)return;
+  openDialog(words('Discard this draft?','यह ड्राफ्ट हटाएँ?'),words('Saved slips and their measurements will stay in the book.','सेव की गई पर्चियाँ और उनके नाप बही में रहेंगे।'),{actions:[
+    {label:t('keepDraft'),action:closeDialog},{label:words('Discard draft','ड्राफ्ट हटाएँ'),primary:true,action:()=>{closeDialog();runCommand('discard draft','controls');}}
+  ]});
+}
+
+
 function reduceMotion() { return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; }
 function showToast(message) {
   clearTimeout(toastTimer);
@@ -417,7 +650,7 @@ function runCommand(text,source='text',{speak=false}={}) {
   const before = copy(currentItem()?.measurements || {});
   const prev = state;
   try {
-    state = processCommand(state,command,{now:new Date(),source});
+    state = deskCommand(state,command,askedKey,{now:new Date(),source});
     latestSource = source;
     if (source === 'voice') transcriptProvider = provider.id;
     if (state.lastIntent==='confirm' || state.lastIntent==='list') $('search').value='';
@@ -427,12 +660,22 @@ function runCommand(text,source='text',{speak=false}={}) {
       if (finite(after[field.key]) && after[field.key] !== before[field.key]) lastChanges[field.key]={from:before[field.key],to:after[field.key]};
     }
     if (['edit','open','discard','repeat'].includes(state.lastIntent)) lastChanges={};
+    if(state.lastIntent==='confirm'){orderFilter='all';guide=0;}
+    else if(['repeat','open','edit'].includes(state.lastIntent))guide=4;
+    else if(state.pendingCheck)guide=FIELDS.findIndex(f=>f.key===state.pendingCheck.key);
+    else if(source!=='controls'&&Object.keys(lastChanges).length)guide=FIELDS.findIndex(f=>f.key===Object.keys(lastChanges).at(-1));
+    else if(!currentItem()?.customer)guide=0;
+    const next=nextReading(state);
+    if(next&&source!=='controls')guide=FIELDS.indexOf(next);
+    if(guide<0)guide=0;
     if (!persist() && crossTabConflict) {
       state=prev; lastChanges={}; customFeedback='crossTab';render();return false;
     }
     trackTrial(trial,state,source,performance.now());
     render();
-    if (state.lastIntent==='list') $('order-book-title').scrollIntoView({behavior:reduceMotion()?'auto':'smooth',block:'center'});
+    if(state.lastIntent==='list'){
+      orderFilter='all';renderOrders();showView('orders');
+    } else if(['draft','repeat','open','edit','confirm','undo'].includes(state.lastIntent))showView('sheet',false);
     if ((source==='voice' && preferences.autoReadback) || speak) say(feedbackMessage());
     return !state.needsClarification?.length;
   } catch (error) {
@@ -450,7 +693,22 @@ function renderSpeech() {
   provider.render(['sarvamFailed','micSilent','micMissing','micNetwork','micLimit'].includes(voiceErrorKey));
   $('browser-privacy').hidden = provider.enabled;
   const active=sessionWanted;
-  $('voice-reply').hidden = !active && !['trailing','repeated'].includes(customFeedback);
+  const question=nextReading(state);
+  const nextAsked=question&&(!state.needsClarification?.length||state.pendingField===question.key);
+  $('speech-question').hidden=!nextAsked;
+  askedKey=nextAsked?question.key:null;
+  if(nextAsked) $('speech-question').textContent=words('Next, '+question.label.toLowerCase()+' in inches? Say the number or name a different field.',
+    'अब '+question.hi+' कितने इंच? अंक बोलें या दूसरे नाप का नाम लें।');
+  $('type-toggle').setAttribute('aria-label',t('typeNow'));
+  $('voice-disclosure').textContent=provider.sarvam?words('Mic clips go to Sarvam. Naap saves no audio.','आवाज़ Sarvam को जाती है। Naap ऑडियो सेव नहीं करता।'):'';
+  $('mic-lang').textContent=preferences.speechLanguage==='hi-IN'?'हिन्दी':'EN';
+  $('voice-settings').setAttribute('aria-label',words('Voice settings','आवाज़ की सेटिंग'));
+  document.querySelector('.mic-status-line').hidden=!active&&!speaking;
+  const example=$('coach-text').textContent;
+  $('mic-button').title=example;
+  $('voice-settings').title=provider.name(provider.id)+' · '+words('Voice settings','आवाज़ की सेटिंग');
+  $('mic-button').classList.toggle('manual',provider.sarvam);
+  $('voice-reply').hidden = (!active || nextAsked) && !['trailing','repeated'].includes(customFeedback);
   $('voice-reply').textContent = feedbackMessage();
   $('mic-button').classList.toggle('is-active',active);
   $('mic-button').classList.toggle('is-speaking',speaking);
@@ -463,6 +721,14 @@ function renderSpeech() {
   $('mic-status').textContent=provider.checking ? t('checkingProvider') : t(labelKey);
   provider.paint({active, status:speechStatus, button:$('mic-button'), label:$('mic-label'),
     hint:$('mic-detail'), message:$('mic-status')});
+  if(!active&&!speaking&&hasRecognition){
+    $('mic-label').textContent=state.pendingConfirmation?words('Confirm by voice','बोलकर पक्का करें'):
+      !state.draft && currentOrder()?words('Speak a change','बदलाव बोलें'):t('startSession');
+    const suggestion=nextAsked ? (preferences.speechLanguage==='hi-IN'?'“'+question.hi+'”':'“'+question.label+'”') :
+      example.length>65?example.split(',').slice(0,2).join(',')+'…”':example;
+    const mode=provider.sarvam ? ($('send-mode')?.value==='tap'?words('Tap to send','बटन दबाकर'):words('Pause to send','रुकने पर भेजें')) : provider.name(provider.id);
+    $('mic-detail').textContent=mode+' · '+(nextAsked?words('Say a number','नाप बोलें'):suggestion);
+  }
   $('mic-state-dot').className=`mic-state-dot ${voiceErrorKey?'error':speechStatus==='listening'?'listening':speaking?'speaking':''}`;
   $('voice-error').hidden=!voiceErrorKey;
   if(voiceErrorKey) $('voice-error').textContent=t(voiceErrorKey);
@@ -642,9 +908,11 @@ function requestNewFitting() {
     if(state.draft) runCommand('discard draft','controls');
     runCommand('new kurta','controls');
     closeDialog();
+    $('customer-input').value='';
+    showView('sheet');goToSheet();
     $('customer-input').focus();
   };
-  if(state.draft) openDialog(t('newConfirmTitle'),t('newConfirmText'),{actions:[{label:t('keepDraft'),action:closeDialog},{label:t('discardAndNew'),primary:true,action:begin}]});
+  if(draftUsed()) openDialog(t('newConfirmTitle'),t('newConfirmText'),{actions:[{label:t('keepDraft'),action:closeDialog},{label:t('discardAndNew'),primary:true,action:begin}]});
   else begin();
 }
 function showTape(order) {
@@ -661,6 +929,7 @@ function openOrderDialog(id) {
   const order=state.orders.find(o=>o.id===id);
   if(!order) return;
   const body=element('div');
+  body.append(element('strong',{class:'phase '+order.status,text:phaseName(order.status)}));
   body.append(element('p',{class:'dialog-subtitle',text:`${order.id} · ${preferences.language==='hi'?'कुर्ता':'Kurta'} · ${t('version')} ${order.version}${order.dueDate?` · ${t('due')} ${dateLabel(order.dueDate,true)}`:''}${practiceBook||order.demo?` · ${t('sample')}`:''}`}));
   const table=element('table',{class:'slip-table'},[
     element('thead',{},[element('tr',{},[element('th',{text:t('measurement')}),element('th',{text:t('inches')})])]),
@@ -695,7 +964,7 @@ function openOrderDialog(id) {
   body.append(element('div',{id:'handoff-status',role:'status'}));
   const actions=[{label:t('print'),action:()=>printSlip(order)},{label:t('copySlip'),action:()=>handoff(order,false)}];
   if(navigator.share) actions.push({label:t('share'),action:()=>handoff(order,true)});
-  if(!state.draft) actions.push({label:t('repeatFit'),primary:true,action:()=>{closeDialog();runCommand('repeat order '+order.id,'controls');goToSheet();}});
+  if(!draftUsed()) actions.push({label:t('repeatFit'),primary:true,action:()=>{closeDialog();openJob(order.id,true);}});
   openDialog(order.customer,body,{eyebrow:`NAAP / ${t('slip').toUpperCase()}`,actions});
 }
 function printSlip(order) {
@@ -719,7 +988,7 @@ function downloadBackup() {
 }
 function seedPractice(){
   trial=null;
-  stopVoice();
+  orderFilter='all';guide=4;stopVoice();
   state=seedPracticeBook(new Date());
   state.selectedOrderId='N001';
   practiceBook=true;latestSource='fictional-demo';lastChanges={};customFeedback='demoPrompt';
@@ -762,7 +1031,9 @@ if (practiceRoute && !savedRaw && !storageProblem) {
   }
   seedPractice();
 }
+if(!state.draft&&currentOrder())guide=4;
 makeMeasurementRows();
+showView('sheet',false);
 translateInterface();
 render();
 provider.probe();
@@ -770,7 +1041,7 @@ if(!provider.available && !provider.checking) $('command-details').open=true;
 
 $('lang-en').addEventListener('click',()=>changeLanguage('en'));
 $('lang-hi').addEventListener('click',()=>changeLanguage('hi'));
-$('speech-language').addEventListener('change',event=>{stopVoice();preferences.speechLanguage=event.target.value;persist();renderSpeech();renderCoach();});
+$('speech-language').addEventListener('change',event=>{stopVoice();preferences.speechLanguage=event.target.value;persist();renderCoach();renderSpeech();});
 $('auto-readback').addEventListener('change',event=>{
   preferences.autoReadback=event.target.checked;persist();
   if(!preferences.autoReadback && speaking){
@@ -791,38 +1062,98 @@ $('mic-button').addEventListener('click',()=>{
     return;
   }
   turns.forget();
+  if(!inputName())return;
+  $('speech-options').hidden=true; $('voice-settings').setAttribute('aria-expanded','false');
   sessionWanted=true;emptyStarts=0;silenceRestarts=0;voiceErrorKey='';
   if(hasSynthesis){speechEpoch++;speechSynthesis.cancel();speaking=false;clearTimeout(speechTimer);}
   beginListening();
 });
 $('command-form').addEventListener('submit',event=>{
   event.preventDefault();
-  if(runCommand($('command-input').value,'text')) $('command-input').value='';
+  if(inputName()&&runCommand($('command-input').value,'text')) $('command-input').value='';
 });
 $('command-input').addEventListener('keydown',event=>{if(event.key==='Enter' && (event.ctrlKey||event.metaKey)){event.preventDefault();$('command-form').requestSubmit();}});
 $('customer-form').addEventListener('submit',event=>{
   event.preventDefault();const name=$('customer-input').value.trim();
   if(!name)return;
-  if(runCommand(state.draft && !state.draft.customer ? `customer ${name}` : `new kurta for ${name}`,'controls')){$('customer-input').value='';$('value-length').focus();}
+  if(inputName())$('value-length').focus({preventScroll:true});
 });
 $('new-fitting-button').addEventListener('click',requestNewFitting);
 $('undo-button').addEventListener('click',()=>runCommand('undo','controls'));
 $('review-button').addEventListener('click',()=>runCommand('read back','controls',{speak:true}));
 $('confirm-button').addEventListener('click',()=>runCommand('confirm','controls',{speak:!state.pendingConfirmation}));
 $('edit-button').addEventListener('click',()=>{const order=currentOrder();if(order)runCommand(`edit order ${order.id}`,'controls');});
-$('due-date').addEventListener('change',event=>{if(event.target.value)runCommand(`due ${event.target.value}`,'controls');else runCommand('due none','controls');});
+$('due-date').addEventListener('change',event=>{if(inputName())fieldCommand(event.target.value?'due '+event.target.value:'due none');});
 $('backup-button').addEventListener('click',backupMenu);
 $('backup-file').addEventListener('change',event=>previewBackup(event.target.files[0]));
-$('search').addEventListener('input',renderOrders);
+$('search').addEventListener('input',()=>{orderFilter='all';renderOrders();});
+$('show-all').onchange=e=>{orderFilter=e.target.value;$('search').value='';renderOrders();};
+$('rename').onclick=()=>{
+  const d=state.draft;
+  if(!d?.customer || d.copiedFrom || d.orderId)return;
+  const name=element('input',{value:d.customer,maxlength:60,'aria-label':t('person'),autocomplete:'off'});
+  const save=()=>{
+    const value=name.value.trim();
+    if(!value || !/^[\p{L}\p{M} .’'\-]+$/u.test(value)){
+      name.setCustomValidity(words('Enter a name.','नाम लिखें।'));name.reportValidity();return;
+    }
+    closeDialog();
+    if(value!==d.customer)runCommand('customer '+value,'controls');
+  };
+  name.oninput=()=>name.setCustomValidity('');
+  name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
+  openDialog($('rename').textContent,name,{actions:[{label:t('cancel'),action:closeDialog},{label:words('Apply','दर्ज करें'),primary:true,action:save}]});
+  name.select();
+};
+$('customer-input').oninput=suggestFits;
+$('customer-input').onfocus=suggestFits;
+$('customer-input').onkeydown=e=>{if(e.key==='Escape')$('prior-fits').hidden=true;};
+document.addEventListener('click',event=>{if(!$('customer-form').contains(event.target))$('prior-fits').hidden=true;});
+$('orders-tab').onclick=()=>{stopVoice();renderOrders();showView('orders');};
+$('sheet-tab').onclick=()=>showView('sheet');
+$('tomorrow').onclick=()=>{if(inputName())fieldCommand('due '+dayOffset(dateToday(),1));};
+$('in-week').onclick=()=>{if(inputName())fieldCommand('due '+dayOffset(dateToday(),7));};
+$('discard-button').onclick=discard;
+$('voice-settings').onclick=()=>{
+  const options=$('speech-options');options.hidden=!options.hidden;
+  $('voice-settings').setAttribute('aria-expanded',String(!options.hidden));
+};
+$('type-toggle').onclick=()=>{
+  const panel=$('command-details');
+  panel.open=!panel.open;
+  if(panel.open){stopVoice();$('command-input').focus();}
+};
+$('command-details').ontoggle=()=>$('type-toggle').setAttribute('aria-expanded',String($('command-details').open));
+$('pad-close').onclick=()=>$('pad').close();
+$('pad-next').onclick=applyPad;
+$('pad').addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  if(/^[0-9.]$/.test(e.key)){e.preventDefault();digit(e.key);}
+  else if(e.key==='Backspace'){e.preventDefault();digit('erase');}
+  else if(e.key==='Enter' && buffer){e.preventDefault();applyPad();}
+});
+$('pad').addEventListener('click',e=>{
+  if(e.target!==$('pad'))return;
+  const b=$('pad').getBoundingClientRect();
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('pad').close();
+});
+let lastDay=dateToday();
+function refreshDay(){
+  const day=dateToday();
+  if(day!==lastDay){lastDay=day;renderOrders();}
+}
+document.addEventListener('visibilitychange',refreshDay);
+setInterval(refreshDay,60000);
+
 $('start-sample').addEventListener('click',loadPractice);
 $('trial-button').addEventListener('click',setupTrial);
 $('tape-check').addEventListener('click',()=>showTape(currentOrder()));
 $('reset-practice').addEventListener('click',clearPractice);
 $('help-commands').addEventListener('click',showGuide);
-$('basis').addEventListener('change',event=>runCommand('basis '+event.target.value,'controls'));
+$('basis').addEventListener('change',event=>{const val=event.target.value;if(inputName())fieldCommand('basis '+val);});
 $('job-note').addEventListener('change',event=>{
   const note=event.target.value.trim();
-  runCommand(note?'note '+note:'clear note','controls');
+  if(inputName())fieldCommand(note?'note '+note:'clear note');
   event.target.value=currentItem()?.notes||'';
 });
 $('job-note').addEventListener('keydown',event=>{if(event.key==='Enter')event.target.blur();});
@@ -836,7 +1167,7 @@ $('details-dialog').addEventListener('click',event=>{if(event.target===$('detail
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&sessionWanted){stopVoice();showToast(t('sessionPaused'));}});
 window.addEventListener('pagehide',()=>stopVoice());
 window.addEventListener('storage',event=>{
-  if((event.key===null || event.key===STORAGE_KEY) && localStorage.getItem(STORAGE_KEY)!==savedRaw){crossTabConflict=true;stopVoice();if($('details-dialog').open)closeDialog();renderStorage();render();}
+  if((event.key===null || event.key===STORAGE_KEY) && localStorage.getItem(STORAGE_KEY)!==savedRaw){crossTabConflict=true;stopVoice();if($('details-dialog').open)closeDialog();if($('pad').open)$('pad').close();renderStorage();render();}
 });
 window.addEventListener('offline',()=>showToast(t('offline')));
 if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost' || location.hostname==='127.0.0.1')) {
@@ -846,7 +1177,8 @@ if('serviceWorker' in navigator && (location.protocol==='https:' || location.hos
 
 function words(en,hi) { return preferences.language==='hi' ? hi : en; }
 function goToSheet() {
-  document.querySelector('.fitting-sheet').scrollIntoView({block:'start',behavior:reduceMotion()?'auto':'smooth'});
+  showView('sheet');
+  window.scrollTo({top:0,behavior:reduceMotion()?'instant':'smooth'});
 }
 
 function renderFitting(item, draft, order) {
@@ -855,13 +1187,7 @@ function renderFitting(item, draft, order) {
   const saved=!!item && !draft;
   $('saved-actions').hidden=!saved;
   $('undo-button').hidden=saved && !state.undoStack?.length;
-  $('fit-type').hidden=!item;
-  $('basis').disabled=!draft;
   $('basis').value=item?.basis || 'unspecified';
-  $('notes-row').hidden=!draft && !item?.notes;
-  $('job-note').hidden=!draft;
-  $('confirmed-note').hidden=!!draft;
-  $('confirmed-note').textContent=item?.notes || '';
   if (document.activeElement!==$('job-note')) $('job-note').value=item?.notes || '';
   $('source-panel').hidden=!ref;
   if (ref) {
@@ -886,19 +1212,19 @@ function renderFitting(item, draft, order) {
     }
   }
   $('start-sample').hidden=practiceBook;
+  $('start-sample').textContent=t('sampleStart');
   $('tape-check').textContent=words('Check garment','कुर्ता जाँचें');
-  $('try-check').hidden=practiceBook || Boolean(item);
+  $('try-check').hidden=practiceBook;
   for (const id of ['try-check','practice-check']) {
     $(id).href='./?check=demo&lang='+preferences.language;
-    $(id).textContent=words('Try a blind sleeve check','बिना नाप देखे आस्तीन जाँचें');
+    $(id).textContent=words('Try a sleeve check ↗','आस्तीन जाँचें ↗');
   }
 
   $('reset-practice').hidden=!practiceRoute;
   $('trial-button').hidden=!practiceRoute || Boolean(trial && !trial.result);
   $('clear-practice').textContent=practiceRoute?t('startEmpty'):words('Clear practice book','अभ्यास बही खाली करें');
   document.body.classList.toggle('working',Boolean(item || practiceBook || state.pendingChoice));
-  if (ref && draft) return Object.fromEntries(diff.map(({field,from,to})=>[field.key,{from,to}]));
-  return lastChanges;
+  return ref?Object.fromEntries(diff.map(({field,from,to})=>[field.key,{from,to}])):lastChanges;
 }
 
 function renderCoach() {
@@ -1090,3 +1416,6 @@ function renderTrial(){
     element('p',{text:words('Clarifications ','सवाल ')+trial.clarifications+' · '+words('Speech issues ','आवाज़ की दिक्कतें ')+trial.errors}),
     element('button',{type:'button',text:t(result?'close':'stopTask'),onclick:()=>{trial=null;render();}}));
 }
+
+$('atelier').hidden=false;
+$('opening').remove();

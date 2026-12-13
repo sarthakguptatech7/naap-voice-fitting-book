@@ -86,7 +86,26 @@ const labels = {
   emptyPrompt:['Say “new kurta for Meera” to begin.','शुरू करने के लिए “मीरा का नया कुर्ता” बोलें।'],
   askChoice:['Choose the right slip.','सही पर्ची चुनें।'],
   unitNote:['Inches · ¼, ½ and ¾ accepted. No allowance is added.','इंच · ¼, ½ और ¾ बोल सकते हैं। कोई ढील अपने आप नहीं जुड़ती।'],
-  previousKept:['Check the slip number and version before cutting.','काटने से पहले पर्ची का नंबर और संस्करण जाँचें।']
+  previousKept:['Check the slip number and version before cutting.','काटने से पहले पर्ची का नंबर और संस्करण जाँचें।'],
+  addOrder:['New order','नया ऑर्डर'],
+  register:['Order book','ऑर्डर बही'],currentSlip:['Fitting','नाप'],
+  emptyTitle:['No orders yet','अभी कोई ऑर्डर नहीं'],
+  emptyCopy:['Save a fitting to track its delivery and reuse the measurements next time.','नाप सेव करें। यहाँ देने की तारीख दिखेगी और अगली बार यही नाप ले सकेंगे।'],
+  sampleStart:['Open sample orders','नमूने देखें'],tryPractice:['Open practice book','अभ्यास बही खोलें'],
+  person:['Customer name','ग्राहक का नाम'],startJob:['Start','शुरू करें'],
+  sizes:['Measurements','नाप'],promised:['Delivery date','देने की तारीख'],
+  dueTomorrow:['Tomorrow','कल'],inWeek:['+7 days','+7 दिन'],
+  readShort:['Read aloud','सुनें'],undoShort:['Undo','वापस'],
+  typeNow:['Type','लिखें'],namePlaceholder:['Name or slip number','नाम या पर्ची नंबर'],
+  startSession:['Speak measurements','बोलकर नाप लिखें'],
+  newFitting:['New order','नया ऑर्डर'],yourNextFitting:['New kurta','नया कुर्ता'],
+  viewSlip:['Work slip & history','पर्ची व पुराने नाप'],saveSlip:['Review order','ऑर्डर जाँचें'],
+  notesLabel:['Cloth & stitching notes','कपड़ा और सिलाई'],search:['Find a name or slip number','नाम या पर्ची नंबर खोजें'],
+  repeatFit:['Use for new kurta','इसी नाप से नया कुर्ता'],editFitting:['Alter this order','इसमें बदलाव करें'],
+  ready:['Ready','तैयार'],unspecified:['Choose basis','नाप का आधार'],bodyMeasure:['Body','शरीर से'],garmentMeasure:['Finished kurta','कुर्ते से'],
+  practiceBook:['Practice','अभ्यास'],practiceNotice:['Sample orders only','सिर्फ़ नमूने'],
+  startEmpty:['My order book','मेरी बही'],
+
 };
 export function applyLabels(strings) {
   for (const [key, [en, hi]] of Object.entries(labels)) {

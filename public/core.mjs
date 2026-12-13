@@ -522,7 +522,8 @@ function commit(state, context) {
   const record = { customer: draft.customer, garment: 'kurta', basis: draft.basis ?? 'unspecified', dueDate: draft.dueDate,
     measurements: clone(draft.measurements), notes: draft.notes, ...(draft.copiedFrom ? { copiedFrom: clone(draft.copiedFrom) } : {}) };
   const versionRecord = { ...clone(record), version, confirmedAt: time, source: context.source };
-  const order = { ...record, id, status: original?.status ?? 'open', version, versions: [...(original?.versions ?? []), versionRecord], createdAt: original?.createdAt ?? time, updatedAt: time };
+  // A new version needs work again. The unchanged case above keeps the old status.
+  const order = { ...record, id, status: 'open', version, versions: [...(original?.versions ?? []), versionRecord], createdAt: original?.createdAt ?? time, updatedAt: time };
   state.orders = original ? state.orders.map(existing => existing.id === id ? order : existing) : [...state.orders, order];
   state.selectedOrderId = id;
   state.draft = null;
@@ -530,7 +531,35 @@ function commit(state, context) {
   state.undoStack = [];
   state.needsClarification = [];
   state.message = `${id} · ${order.customer} confirmed as version ${version}. ${original ? `Version ${original.version} remains in the history.` : 'The job is saved in this browser.'}`;
+  if (original && original.status !== 'open') state.message += ' The order is back in work.';
   log(state, 'confirm', { orderId: id, version }, context);
+  return state;
+}
+
+function changeStatus(state, action, context) {
+  if (state.draft) return refuse(state, action === 'ready'
+    ? 'Review and save or discard the draft before marking a job ready.'
+    : 'Save or discard the draft before changing the order status.');
+  const order = selected(state);
+  if (!order) return refuse(state, action === 'ready'
+    ? 'Open the exact job before marking it ready.'
+    : 'Select an order before changing its status.');
+  if (action === 'ready' && order.status === 'ready') {
+    state.message = `${order.id} is already marked ready.`;
+    state.lastIntent = 'ready';
+    return state;
+  }
+  if (action === 'ready' && order.status === 'delivered') return refuse(state, 'Reopen this delivered order before marking it ready.');
+  if (action === 'delivered' && order.status === 'delivered') return refuse(state, 'This order is already marked delivered.');
+  if (action === 'delivered' && order.status !== 'ready') return refuse(state, 'Mark this order ready before marking it delivered.');
+  if (action === 'reopen' && order.status === 'open') return refuse(state, 'This order is already in work.');
+
+  // Status changes only affect the selected slip, never its confirmed versions.
+  order.status = action === 'reopen' ? 'open' : action;
+  order.updatedAt = context.now.toISOString();
+  const result = action === 'reopen' ? 'back in work' : `marked ${action}`;
+  state.message = `${order.id} · ${order.customer} is ${result}. Measurement history is unchanged.`;
+  log(state, action, { orderId: order.id }, context);
   return state;
 }
 
@@ -791,22 +820,24 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     const order = selected(state);
     return order ? openOrder(state, order.id, 'edit', context) : refuse(state, 'Open a confirmed job before editing it.');
   }
+  // Match status commands before generic Hindi lookups ending in “खोलो”.
+  if (!raw.includes('?')) {
+    if (/^(?:mark ready|ready|job ready|तैयार|तैयार है|तैयार करो|taiyar|taiyar hai)$/u.test(request)) {
+      return changeStatus(state, 'ready', context);
+    }
+    if (/^(?:mark (?:as )?delivered|delivered|डिलीवर (?:करो|कर दिया|हो गया)|(?:ग्राहक को )?दे दिया|grahak ko de diya)$/u.test(request)) {
+      return changeStatus(state, 'delivered', context);
+    }
+    if (/^(?:reopen (?:order|job)|(?:ऑर्डर |आर्डर |काम )?(?:फिर से|दोबारा|दुबारा) खोलो|order dobara kholo)$/u.test(request)) {
+      return changeStatus(state, 'reopen', context);
+    }
+  }
   let match = text.match(/^(?:show|find|open|retrieve|दिखाओ|खोलो|dikhao)\s+(.+)$/u);
   if (!match) match = text.match(/^(.+?)\s+(?:दिखाओ|dikhao|खोलो)$/u);
   if (match) return openOrder(state, match[1], 'open', context);
   match = text.match(/^(?:edit measurements|edit|alter|change order|सुधारो)\s+(.+)$/u)
     ?? text.match(/^(.+?)\s+(?:ka naap badlo|का नाप बदलो|में बदलाव करो)$/u);
   if (match) return openOrder(state, match[1], 'edit', context);
-  if (/^(?:mark ready|ready|job ready|तैयार|तैयार है|तैयार करो|taiyar|taiyar hai)$/u.test(text)) {
-    if (state.draft) return refuse(state, 'Review and save or discard the draft before marking a job ready.');
-    const order = selected(state);
-    if (!order) return refuse(state, 'Open the exact job before marking it ready.');
-    if (order.status === 'ready') { state.message = `${order.id} is already marked ready.`; return state; }
-    state.orders = state.orders.map(item => item.id === order.id ? { ...item, status: 'ready', updatedAt: context.now.toISOString() } : item);
-    state.message = `${order.id} · ${order.customer} is marked ready. Measurement history is unchanged.`;
-    log(state, 'ready', { orderId: order.id }, context);
-    return state;
-  }
   const basis = parseBasis(commandWords);
   if (basis) {
     const target = state.draft ?? (selected(state) ? draftFromOrder(selected(state)) : null);
