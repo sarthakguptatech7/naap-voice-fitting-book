@@ -39,14 +39,14 @@ test('origin, type, length, malformed PCM, silence and language checks run befor
     [clip('hi-IN',wave(),{origin:'https://wrong.example'}),403],
     [clip('hi-IN',wave(),{'sec-fetch-site':'cross-site'}),403],
     [clip('fr-FR'),400],[clip('en-IN',wave(),{'content-type':'text/plain'}),415],
-    [clip('hi-IN',wave(13)),413],[clip('en-IN',Buffer.alloc(6000)),400],
+    [clip('hi-IN',wave(28.01)),413],[clip('en-IN',Buffer.alloc(6000)),400],
     [clip('hi-IN',silent),422],[clip('hi-IN',wave(),{'content-length':'9999999'}),413]
   ]) assert.equal((await speechApi(request,opt)).status,status);
   assert.equal(used,0);
 });
 test('server fixes provider, script mode, language, vocabulary and redirects, returning only a transcript',async()=>{
   let observed;
-  const answer=await speechApi(clip('hi-IN',wave(12)),{...config(),send:async (url,options)=>{
+  const answer=await speechApi(clip('hi-IN',wave(28)),{...config(),send:async (url,options)=>{
     const body=await new Response(options.body,{headers:options.headers}).formData();
     observed={url,...options,body};
     return ok();
@@ -54,16 +54,28 @@ test('server fixes provider, script mode, language, vocabulary and redirects, re
   assert.equal(observed.url,'https://api.sarvam.ai/speech-to-text');
   assert.equal(observed.redirect,'manual');
   assert.equal(observed.headers.get('api-subscription-key'),key);
-  assert.equal(observed.body.get('file').size,384044);
+  assert.equal(observed.body.get('file').size,896044);
   assert.equal(observed.body.get('model'),'saaras:v4');
   assert.equal(observed.body.get('language_code'),'hi-IN');
   assert.equal(observed.body.get('mode'),'codemix');
-  assert.ok(JSON.parse(observed.body.get('keyterms')).includes('आस्तीन'));
+  const terms=JSON.parse(observed.body.get('keyterms'));
+  assert.ok(terms.length<=50 && terms.every(t=>t.length<=64));
+  for (const term of ['आस्तीन','सवा','साढ़े','पौने','chest','waist','length']) assert.ok(terms.includes(term));
   const payload=await answer.json();
   assert.deepEqual(payload,{transcript:'आस्तीन 22.5 inch.'});
   const turn=checkTurn(startCheck(exampleCheck()),payload.transcript,'voice');
   assert.equal(turn.pending.q,90);
   assert.equal(turn.seen.length,0);
+});
+test('long requests charge the actual number of seconds rounded up, without changing the budget cap',async()=>{
+  const charges=[];
+  for(const seconds of [12.25,25.75,28]){
+    const response=await speechApi(clip('en-IN',wave(seconds)),{
+      ...config(),reserve(s){charges.push(s);return true;}
+    });
+    assert.equal(response.status,200);
+  }
+  assert.deepEqual(charges,[13,26,28]);
 });
 test('unreadable and non-quarter speech does not create a tape reading',()=>{
   for(const phrase of ['आस्तीन 7.22।','आस्तीन से माबाईस।','आस्तीन कंधे से।']) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SarvamRecognition, supportsSarvam, createSarvamSession } from '../public/sarvam-mic.mjs';
+import { SarvamRecognition, supportsSarvam, createSarvamSession, MAX_CLIP_SECONDS } from '../public/sarvam-mic.mjs';
 import { speechTurns } from '../public/speech.mjs';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -149,14 +149,14 @@ test('permission denied, missing microphone, interrupted recording and silence r
   assert.equal(silent.track.stopped, true);
 });
 
-test('continuous sound, static and tiny clicks never upload a partial command', async () => {
-  for (const [ms, noise] of [[12500, false], [1000, true], [80, false]]) {
+test('static and tiny clicks never upload a partial command', async () => {
+  for (const [ms, noise] of [[1000, true], [80, false]]) {
     const h = setup();
     await h.start();
     h.feed(ms, .05, noise);
     h.feed(1400, 0);
     if (h.timers.size) h.expire();
-    assert.deepEqual(h.events, ['start', ms > 12000 ? 'too-long' : 'no-speech', 'end']);
+    assert.deepEqual(h.events, ['start', 'no-speech', 'end']);
     assert.equal(h.track.stopped, true);
     assert.equal(h.calls.length, 0);
   }
@@ -230,27 +230,100 @@ test('manual mode keeps long pauses and sends once on stop, while abort discards
   }
 });
 
-test('manual mode discards unsubmitted audio after 12 seconds, including quiet', async () => {
-  const h = setup({rate: 16000});
-  h.mic.manual = true;
-  await h.start();
-  h.feed(500);
-  assert.equal([...h.timers.values()][0].ms, 12000);
-  h.feed(11500, 0);
-  assert.deepEqual(h.events, ['start', 'too-long', 'end']);
-  assert.equal(h.calls.length, 0);
-  assert.equal(h.track.stopped, true);
+test('a full order past 12s works with pause or explicit Send now', async () => {
+  const sentence = 'Meera, length 40, chest 38, waist 36, shoulder 17 and sleeve 22.5';
+  for (const [manual, tap] of [[false, false], [false, true], [true, true]]) {
+    const h = setup({rate: 16000, reply: () => result(sentence)});
+    h.mic.manual = manual;
+    await h.start();
+    h.feed(8400);
+    h.feed(1000, 0);
+    h.feed(6000);
+    assert.equal(h.calls.length, 0);
+    if (tap) h.mic.stop(); else h.feed(1300, 0);
+    await settle();
+    assert.equal(h.events[2].results[0][0].transcript, sentence);
+    assert.equal(h.calls.length, 1);
+    assert.ok(h.calls[0].body.byteLength >= 44 + 15400 * 32);
+    assert.equal(h.track.stopped, true);
+  }
 });
 
-test('an automatic turn close to 12 seconds can finish without uploading more than the WAV limit', async () => {
+test('manual mode holds a capped clip with the mic off until the user sends or cancels', async () => {
+  for (const submit of [true, false]) {
+    const h = setup({rate: 16000, reply: () => result('Confirm')});
+    h.mic.manual = true;
+    h.mic.onlimit = () => h.events.push('held');
+    h.mic.onerror = e => h.events.push(e);
+    await h.start();
+    h.feed(500);
+    h.feed(27500, 0);
+    assert.deepEqual(h.events, ['start', 'held']);
+    assert.equal(h.mic.held, true);
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.track.stopped, true);
+    assert.equal(h.timers.size, 0);
+    if (submit) { h.mic.stop(); h.mic.stop(); } else h.mic.abort();
+    await settle();
+    assert.equal(h.mic.held, false);
+    assert.equal(h.calls.length, Number(submit));
+    if (submit) {
+      assert.equal(h.calls[0].body.byteLength, 44 + 740 * 32);
+      assert.deepEqual(h.events, ['start', 'held', 'upload', {error:'too-long', transcript:'Confirm'}, 'end']);
+    } else assert.deepEqual(h.events, ['start', 'held']);
+  }
+});
+
+test('speech running past the cap goes to editable review only, never to automatic results', async () => {
+  assert.equal(MAX_CLIP_SECONDS, 28);
+  const h = setup({rate: 16000, reply: () => result('  chest 3  ')});
+  h.mic.onerror = e => h.events.push(e);
+  await h.start();
+  h.feed(1000, 0);
+  h.feed(28200);
+  await settle();
+  assert.equal(h.track.stopped, true);
+  assert.equal(h.calls.length, 1);
+  const buf = Buffer.from(h.calls[0].body);
+  assert.equal(buf.byteLength, 44 + 28000 * 32);
+  assert.ok(buf.readInt16LE(44 + 40) > 1800);
+  assert.deepEqual(h.events, ['start', 'upload', {error:'too-long', transcript:'chest 3'}, 'end']);
+});
+
+test('a stalled stream releases the device and protects the last partial number', async () => {
+  const h = setup({rate: 16000, reply: () => result('sleeve 2')});
+  h.mic.onerror = e => h.events.push(e);
+  await h.start();
+  h.feed(2000);
+  assert.ok([...h.timers.values()][0].ms > 28000);
+  h.expire();
+  await settle();
+  assert.equal(h.track.stopped, true);
+  assert.deepEqual(h.events, ['start', 'upload', {error:'too-long', transcript:'sleeve 2'}, 'end']);
+  assert.equal(h.timers.size, 0);
+});
+
+test('auto send learns a loud steady fan that starts after the first spoken words', async () => {
+  const h = setup({rate: 16000});
+  await h.start();
+  h.feed(800, .06);
+  h.feed(2000, 0, false, .032);
+  await settle();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.track.stopped, true);
+  assert.equal(h.events.at(-1), 'end');
+});
+
+test('an automatic turn ending at 28 seconds can finish its pause without manual review', async () => {
   const h = setup({rate: 16000});
   await h.start();
   h.feed(1000, .001);
-  h.feed(11900);
+  h.feed(28000);
   h.feed(1300, 0);
   await settle();
   assert.equal(h.calls.length, 1);
-  assert.equal(h.calls[0].body.byteLength, 44 + 12000 * 32);
+  assert.equal(h.calls[0].body.byteLength, 44 + 28000 * 32);
+  assert.equal(h.events[2].results[0].isFinal, true);
 });
 
 test('worklet module rejection uses the older audio path in the same turn', async () => {
