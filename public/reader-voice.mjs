@@ -104,6 +104,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, prov
         const code = event.error;
         if (code === 'not-allowed' || code === 'service-not-allowed') fail('denied');
         else if (['sarvam-failed','too-long','limit'].includes(code)) fail(code);
+        else if (code === 'audio-capture' && provider?.sarvam) fail('capture');
         else if (code === 'network') fail('network');
         else if (code === 'no-speech') fail(turns.pending ? 'incomplete' : 'silent');
         else fail('other');

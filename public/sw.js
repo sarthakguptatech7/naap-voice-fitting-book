@@ -1,4 +1,4 @@
-const CACHE = 'naap-workbook-v5';
+const CACHE = 'naap-workbook-v6';
 const SHELL = ['./','./index.html','./styles.css','./provider.mjs','./sarvam-mic.mjs','./app.mjs','./entry.mjs','./check.mjs','./pass.mjs','./qr.mjs','./reader.mjs','./reader.css','./reader-voice.mjs','./core.mjs','./backup.mjs','./slip.mjs','./speech.mjs','./labels.mjs','./trial.mjs','./manifest.webmanifest'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));

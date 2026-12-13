@@ -157,13 +157,14 @@ function openReader(){
     $('field').textContent=label(s.key);
     $('method').textContent=w(...content[s.key]);
     draw();paintResult();paintStatus();
-    provider.render(['sarvam-failed','limit','network','silent','other'].includes(failure));
+    provider.render(['sarvam-failed','limit','network','silent','capture','other'].includes(failure));
     $('speak').textContent=w('Read aloud','सुनें');
     $('speak').hidden=!window.speechSynthesis;
     const issues={
       'too-long':['That clip ran past 12 seconds. Nothing was applied. Try one short reading.','12 सेकंड से लंबी क्लिप रद्द हुई। एक बार में एक नाप बोलें।'],
       limit:['Sarvam’s speech limit was reached. Switch to Browser if available, or type below.','Sarvam की सीमा पूरी हुई। ब्राउज़र चुनें या नीचे लिखें।'],
       'sarvam-failed':['Sarvam couldn’t transcribe that clip. Start the mic to say it again, or type below.','Sarvam आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],
+      capture:['No microphone audio. Check the selected mic, close apps using it, and try again in Safari or Chrome.','माइक से आवाज़ नहीं मिली। सही माइक चुनें, दूसरे ऐप बंद करें और Safari या Chrome में फिर कोशिश करें।'],
       denied:['Microphone blocked. Allow it in site settings or use the text field.','माइक की अनुमति दें या नीचे लिखें।'],
       silent:['No clear speech came through. Move closer and try “Tap to send” if available.','आवाज़ साफ़ नहीं मिली। माइक के पास बोलें और हो सके तो “बटन दबाकर” चुनें।'],
       incomplete:['Incomplete audio. Repeat the full reading.','आवाज़ अधूरी रही। पूरा नाप फिर बोलें।'],

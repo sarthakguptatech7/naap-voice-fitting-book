@@ -127,7 +127,7 @@ class Utterance {
     if (!this.calibrated && this.recent.length === 5) {
       this.calibrated = true;
       const low = Math.min(...this.recent), high = Math.max(...this.recent);
-      if (high < low * 1.4) {
+      if (high < low * 1.22) {
         this.floor = (high + low) / 2;
         this.voiced = this.noisy = 0;
       }
@@ -220,6 +220,7 @@ export function createSarvamSession(runtime = globalThis) {
 }
 
 const loadedWorklets = new WeakMap();
+const useFallback = new WeakSet();
 
 export class SarvamRecognition {
   lang = 'en-IN';
@@ -263,7 +264,7 @@ export class SarvamRecognition {
       if (this.turn !== turn) return;
       turn.input = new Utterance(context.sampleRate, turn.manual);
       turn.source = context.createMediaStreamSource(turn.stream);
-      if (context.audioWorklet && env.AudioWorkletNode) {
+      if (context.audioWorklet && env.AudioWorkletNode && !useFallback.has(context)) {
         try {
           // A processor name can only be registered once per context.
           if (!loadedWorklets.has(context)) {
@@ -274,31 +275,62 @@ export class SarvamRecognition {
           turn.node = new env.AudioWorkletNode(context, 'naap-capture', {
             channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1]
           });
-          turn.node.port.onmessage = event => this.samples(turn, event.data);
-          turn.node.onprocessorerror = () => this.finish(turn, 'audio-capture');
+          const node = turn.node;
+          node.port.onmessage = event => {
+            if (node === turn.node) this.samples(turn, event.data);
+          };
+          node.onprocessorerror = () => {
+            if (node !== turn.node) return;
+            if (!turn.received) this.fallback(turn);
+            else this.finish(turn, 'audio-capture');
+          };
         } catch (error) {
           if (this.turn !== turn) return;
           if (!context.createScriptProcessor || turn.node) throw error;
         }
       }
-      if (!turn.node) {
-        // Some WebKit versions expose the worklet API but fail to load
-        // its module. Only read the input buffer on the fallback path.
-        turn.node = context.createScriptProcessor(1024, 1, 1);
-        turn.node.onaudioprocess = event => this.samples(turn, event.inputBuffer.getChannelData(0));
-      }
+      if (!turn.node) return this.fallback(turn);
       turn.source.connect(turn.node);
       turn.node.connect(context.destination);
-      this.watch(turn, 25000, 'no-speech');
-      this.onstart?.();
+      // A connected worklet can still deliver no frames. Do not invite
+      // speech until a buffer arrives, even if that first buffer is quiet.
+      env.clearTimeout(turn.timer);
+      turn.timer = env.setTimeout(() => this.fallback(turn), 2400);
     } catch (error) {
       const denied = ['NotAllowedError', 'SecurityError'].includes(error?.name);
       this.finish(turn, denied ? 'not-allowed' : error?.name === 'NetworkError' ? 'network' : 'audio-capture');
     }
   }
 
+  fallback(turn) {
+    if (this.turn !== turn || turn.received || turn.upload) return;
+    try {
+      const {context, source, node} = turn;
+      // Avoid repeating a failed worklet startup on each hands-free turn.
+      useFallback.add(context);
+      if (node) {
+        node.onprocessorerror = null;
+        node.port.close();
+        node.disconnect();
+        source.disconnect();
+        turn.node = null;
+      }
+      turn.node = context.createScriptProcessor(1024, 1, 1);
+      turn.node.onaudioprocess = event => this.samples(turn, event.inputBuffer.getChannelData(0));
+      source.connect(turn.node);
+      turn.node.connect(context.destination);
+      this.watch(turn, 3000, 'audio-capture');
+    } catch { this.finish(turn, 'audio-capture'); }
+  }
+
   samples(turn, samples) {
-    if (this.turn !== turn || turn.upload) return;
+    if (this.turn !== turn || turn.upload || !samples?.length) return;
+    if (!turn.received) {
+      turn.received = true;
+      this.watch(turn, 25000, 'no-speech');
+      this.onstart?.();
+      if (this.turn !== turn || turn.upload) return;
+    }
     const started = turn.input.started;
     const outcome = turn.input.push(samples);
     if (outcome === 'done') return this.stop();

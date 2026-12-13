@@ -127,7 +127,12 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
     panel.hidden = !active || id !== 'sarvam';
     mode.disabled = active;
     if (panel.hidden || status !== 'listening') resetMeter();
-    if (panel.hidden) return;
+    if (panel.hidden) {
+      if (id === 'sarvam' && status === 'idle' && hint && manual()) {
+        hint.textContent = words('Speak, then tap Send now.', 'बोलकर “अभी भेजें” दबाएँ।');
+      }
+      return;
+    }
     end.textContent = words('End session', 'माइक बंद करें');
     panel.querySelector('#pickup').hidden = status !== 'listening';
     action = button;
