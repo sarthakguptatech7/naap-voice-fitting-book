@@ -116,7 +116,7 @@ test('a live repeat draft survives a restart, a new confirmation and further edi
   const clean = restore({ ...original, state: edited }).state;
   assert.deepEqual(clean.orders[0], original.state.orders[0]);
   assert.deepEqual(clean.orders[1], edited.orders[1]);
-  assert.equal(clean.orders[1].status, 'ready');
+  assert.equal(clean.orders[1].status, 'open');
   assert.equal(clean.orders[1].basis, 'finished');
   assert.equal(clean.orders[1].copiedFrom.measurements.sleeve, 22);
   assert.deepEqual(clean.orders[1].versions.map(entry => entry.measurements.sleeve), [21.75, 21.25]);
