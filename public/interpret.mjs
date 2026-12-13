@@ -1,4 +1,5 @@
 import { normalize, measurementMentions, parseNumber, unsupportedMeasurementScope } from './core.mjs';
+import { fieldsFor, garmentLabel, garmentMentions, maxInches } from './garments.mjs';
 import { deskCommand, hasDraftDetails } from './workday.mjs';
 
 // A suggestion may clean up spoken grammar. Numbers, fields, customer identity,
@@ -24,20 +25,20 @@ export function spokenNumbers(text){
       if(!Number.isFinite(value))continue;
       i=j;
       // Hindi auxiliary verbs and articles are not independent sizes.
-      if(/^(?:ek|एक|one)$/u.test(raw)&&/^\s+(?:नया|नयी|कुर्ता|kurta|naya|new|ऑर्डर|order)/u.test(text.slice(end)))break;
+      if(/^(?:ek|एक|one)$/u.test(raw)&&(garmentMentions(text.slice(end).trimStart())[0]?.index===0||/^\s+(?:नया|नयी|कुर्ता|kurta|naya|new|ऑर्डर|order)/u.test(text.slice(end))))break;
       if(/^(?:do|दो)$/u.test(raw)&&/(?:कर|रख|लिख|बना|लगा|करके|करवा|kar|rakh|likh|bana)\s+$/u.test(text.slice(0,start)))break;
       out.push({start,end,value});break;
     }
   }
   return out;
 }
-function grounded(text,marks){
+function grounded(text,marks,garment){
   const numbers=spokenNumbers(text);
-  if(!marks.length||numbers.length!==marks.length||marks.length>5||
+  if(!marks.length||numbers.length!==marks.length||marks.length>fieldsFor(garment).length||
       new Set(marks.map(m=>m.key)).size!==marks.length)return null;
   for(let i=0;i<marks.length;i++){
     const n=numbers[i],m=marks[i];
-    if(n.value<1 || n.value>100 || !Number.isInteger(n.value*4))return null;
+    if(n.value<1 || n.value>maxInches(garment,m.key) || !Number.isInteger(n.value*4))return null;
     if(n.start<(marks[i-1]?.end??0)||n.end>(marks[i+1]?.index??text.length))return null;
     // An unconsumed extra quantity cannot cross a field label.
     if(m.index<(numbers[i-1]?.end??0)||m.end>(numbers[i+1]?.start??text.length))return null;
@@ -66,7 +67,11 @@ export function fitAttempt(state,raw,asked,context){
   const note=tail?trim(tail[1]):'';
   const body=trim(tail?raw.slice(0,tail.index):raw);
   if(note && (note.length>300||measurementMentions(note).length||/[\r\n<>]/u.test(note)))return base;
-  const tags=measurementMentions(body);
+  const pieces=garmentMentions(normalize(body));
+  const garment=pieces[0]?.key??state.draft?.garment??'kurta';
+  if(pieces.some(p=>p.key!==garment))return base;
+  if(hasDraftDetails(state.draft)&&garment!==state.draft.garment)return base;
+  const tags=measurementMentions(body,garment);
   if(!tags.some(m=>!tag(m)))return base;
   if(note){
     const local=deskCommand(state,body,asked,context);
@@ -82,31 +87,47 @@ export function fitAttempt(state,raw,asked,context){
     text=trim(text.slice(0,last.index));
     tags.pop();
   }
-  if(blocked.test(text)||unsupportedMeasurementScope(text)||/[\+\-]\s*\d|(?:\d|[¼½¾])\s*'|(?:^|\s)(?:note|नोट|notes|basis|body|finished|garment size|date|कल)(?:\s|$)/u.test(text)||
+  if(blocked.test(text)||unsupportedMeasurementScope(text,garment)||/[\+\-]\s*\d|(?:\d|[¼½¾])\s*'|(?:^|\s)(?:note|नोट|notes|basis|body|finished|garment size|date|कल)(?:\s|$)/u.test(text)||
     /(?:\s|^)(?:and|or|aur|और|या|point|दशमलव|साढ़े|सवा|पौने|by|की|का|of|to|actually|मतलब)$/u.test(text))return base;
-  const expected=grounded(text,tags);
+  const expected=grounded(text,tags,garment);
   if(!expected)return base;
   const head=trim(text.slice(0,tags[0].index));
   const existing=state.draft?.customer;
   const active=hasDraftDetails(state.draft);
+  // A recognizer can split a name into an article and a stray word. Do
+  // not infer the customer's identity or send the fragment for guessing.
+  if(!active && !state.selectedOrderId && !due && !note && pieces.length===1 &&
+    original.message.startsWith('Please state only the customer name') &&
+    text.slice(0,pieces[0].index).trim()==='new' &&
+    /^for a [a-z]{2,24}$/u.test(trim(text.slice(pieces[0].end,tags[0].index)))){
+    const retry=deskCommand(state,'new '+garmentLabel(garment)+', '+text.slice(tags[0].index),null,context);
+    if(retry.lastIntent==='draft' && retry.draft?.garment===garment && !retry.draft.customer &&
+      expected.every(v=>retry.draft.measurements[v.field]===v.inches)){
+      retry.lastTranscript=raw;
+      retry.nameUnclear=true;
+      return {result:retry};
+    }
+    return base;
+  }
   if((active && fresh.test(text)) || (state.selectedOrderId && !state.draft && !fresh.test(head)))return base;
-  return {result:original,text,resolve(reply){
+  return {result:original,text,garment,resolve(reply){
     if(!reply||!Array.isArray(reply.fields)||reply.fields.length!==expected.length||
         !expected.every(({field,inches},i)=>reply.fields[i]?.field===field&&reply.fields[i]?.inches===inches))return original;
     const customer=normalize(reply.customer);
     if(customer){
       if(!/^[\p{L}\p{M}][\p{L}\p{M} ’'-]{0,59}$/u.test(customer)||
         !(' '+text.replace(/[,!.:]/g,' ')+' ').includes(' '+customer+' ')||
-        measurementMentions(customer).length||spokenNumbers(customer).length||
+        garmentMentions(customer).length||measurementMentions(customer,garment).length||spokenNumbers(customer).length||
         (existing&&normalize(existing)!==customer))return original;
     }else if(fresh.test(text)||/\b(?:for|ke liye)\b|के लिए/u.test(head))return original;
     if(!customer && /(?:^|\s)(?:naam|name|customer|नाम|ग्राहक|कस्टमर|के लिए|ke liye)(?:\s|$)/u.test(text))return original;
     if(!customer&&state.selectedOrderId&&!state.draft)return original;
-    const newJob=!!customer && !active && (!state.draft || !!state.selectedOrderId);
-    const prefix=customer&&!existing?(newJob?'new kurta for ':'customer ')+customer+', ':'';
+    const newJob=!active && (pieces.length || !state.draft || !!state.selectedOrderId);
+    const prefix=customer&&!existing?(newJob?'new '+garmentLabel(garment)+' for ':'customer ')+customer+', ':
+      newJob&&pieces.length?'new '+garmentLabel(garment)+', ':'';
     const canonical=prefix+expected.map(v=>v.field+' '+v.inches).join(', ')+(due?', due '+due:'');
     const candidate=deskCommand(state,canonical,null,context);
-    if(candidate.lastIntent!=='draft'||!candidate.draft||candidate.pendingConfirmation||
+    if(candidate.lastIntent!=='draft'||!candidate.draft||candidate.draft.garment!==garment||candidate.pendingConfirmation||
       !expected.every(({field,inches})=>candidate.draft.measurements[field]===inches))return original;
     if(existing&&candidate.draft.customer!==existing)return original;
     if(customer&&normalize(candidate.draft.customer)!==customer)return original;
@@ -124,7 +145,8 @@ export async function requestFit(plan,signal,send=fetch,ms=10500) {
   try{
     const res=await send('/api/interpret',{method:'POST',mode:'same-origin',redirect:'error',
       referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},cache:'no-store',
-      body:JSON.stringify({text:plan.text}),signal:controller.signal});
+      body:JSON.stringify(plan.garment && plan.garment!=='kurta'?
+        {text:plan.text,columns:fieldsFor(plan.garment).map(f=>f.key)}:{text:plan.text}),signal:controller.signal});
     if(res.ok){
       const answer=await res.json();
       if(!controller.signal.aborted)return plan.resolve(answer);

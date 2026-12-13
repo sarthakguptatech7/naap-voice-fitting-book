@@ -1,4 +1,5 @@
-import { FIELDS } from './core.mjs';
+import { fieldsFor, garmentLabel } from './garments.mjs';
+import { plate } from './plates.mjs';
 import { exampleCheck,readCheck,startCheck,checkTurn,summary,latest,inches,observationText,codeFor } from './check.mjs';
 import { qrTile } from './pass.mjs';
 import { readerVoice } from './reader-voice.mjs';
@@ -8,7 +9,6 @@ const params=new URLSearchParams(location.search),demo=params.get('check')==='de
 const $=id=>document.getElementById(id);
 let hi=params.get('lang')==='hi';
 const w=(en,h)=>hi?h:en;
-const label=k=>FIELDS.find(f=>f.key===k)[hi?'hi':'label'];
 const idText=o=>o.id+' · v'+o.version;
 const log=(tag,text,cls='')=>{const item=document.createElement(tag);item.className=cls;item.textContent=text;return item;};
 function button(text,fn,cls=''){
@@ -28,6 +28,8 @@ try{
 if(check) openReader();
 function openReader(){
   let s=startCheck(check),failure='',status='idle';
+  const fields=fieldsFor(check.garment),total=fields.length;
+  const label=k=>fields.find(f=>f.key===k)[hi?'hi':'label'];
   // The receiver never reads from or writes to the fitting book.
   document.body.innerHTML='<div class="tape"></div><header><a class="logo" href="./">Naap</a><span id="tag"></span><button id="lang"></button><a id="book"></a></header>'+
   '<main><div class="head"><div><p class="eyebrow" id="slip"></p><h1 id="title"></h1><p id="subtitle"></p></div><button id="showqr"></button></div>'+
@@ -41,8 +43,29 @@ function openReader(){
   '<aside><p class="eyebrow" id="ledger"></p><h2 id="score"></h2><div id="rows"></div><div id="counts"></div><div id="returns"></div><div id="trail"></div></aside></div>'+
   '<footer><p id="limits"></p><p id="privacy"></p></footer></main>'+
   '<dialog id="pop"><button id="close"></button><div id="popup"></div></dialog>';
+  const lengthGuide=check.fields.includes('width') ?
+    ['Lay the fabric flat. Measure along the long edge, from end to end.','कपड़ा फैलाकर लंबे किनारे पर एक छोर से दूसरे तक नापें।'] :
+    check.fields.includes('shoulder') || check.fields.includes('bust') || check.fields.includes('chest') ?
+    ['Measure from the agreed shoulder point to the hem.','तय कंधे से नीचे के किनारे तक नापें।'] :
+    ['Measure from the top of the waistband to the hem along the outside edge.','बेल्ट के ऊपर से नीचे के किनारे तक बाहर की ओर नापें।'];
   const content={
-    length:['Use the agreed shoulder point and hem.','तय कंधे से नीचे के किनारे तक।'],
+    length:lengthGuide,
+    width:['Measure across the fabric from edge to edge, at a right angle to the length.','कपड़े की लंबाई के आड़े एक किनारे से दूसरे किनारे तक नापें।'],
+    drop:['Measure from the waist to the lower edge as worn.','पहनने पर कमर से नीचे के किनारे तक नापें।'],
+    pallu:['Measure the loose end from the shoulder fold to its tip.','कंधे की तह से पल्लू के आखिरी सिरे तक नापें।'],
+    bust:['Measure at the fullest bust level. Confirm flat width or full girth first.','सीने के सबसे भरे हिस्से पर नापें। पहले आधी या पूरी चौड़ाई तय करें।'],
+    hip:['Use the agreed hip level and width convention.','कूल्हे पर तय जगह से आधी या पूरी चौड़ाई नापें।'],
+    armhole:['Follow the armhole seam between the points agreed with the tailor.','दर्ज़ी के बताए बिंदुओं के बीच आर्महोल की सिलाई पर नापें।'],
+    bicep:['Measure the upper sleeve at the agreed level. Check flat width or full girth first.','बाँह के ऊपरी हिस्से पर तय जगह से आधी या पूरी चौड़ाई नापें।'],
+    neck:['Follow the neckline or open collar between the agreed points.','दर्ज़ी के बताए बिंदुओं के बीच गले या खुले कॉलर का नाप लें।'],
+    frontNeck:['Measure the front neck depth from the shoulder line to the lowest point.','कंधे की सीध से आगे के गले के सबसे नीचे वाले बिंदु तक नापें।'],
+    backNeck:['Measure the back neck depth from the shoulder line to the lowest point.','कंधे की सीध से पीछे के गले के सबसे नीचे वाले बिंदु तक नापें।'],
+    flare:['Spread out the hem. Confirm whether to measure the flat width or the full sweep.','घेरा फैलाएँ। दर्ज़ी से तय करें कि आधी चौड़ाई लेनी है या पूरा घेरा।'],
+    thigh:['Measure across one thigh just below the crotch seam. Confirm flat or full width.','आसन की सिलाई के नीचे एक जाँघ की तय आधी या पूरी चौड़ाई नापें।'],
+    knee:['Measure across one leg at the agreed knee line.','तय घुटने की जगह पर एक पाँचे की चौड़ाई नापें।'],
+    rise:['Follow the agreed rise seam from the crotch to the top of the waistband.','आसन के जोड़ से बेल्ट के ऊपर तक तय सिलाई पर नापें।'],
+    inseam:['Follow the inside leg seam from the crotch to the hem.','आसन के जोड़ से मोहरी तक अंदर की सिलाई पर नापें।'],
+    bottom:['Measure one leg opening. Confirm flat width or full circumference first.','एक मोहरी की चौड़ाई नापें। पहले तय करें आधी या पूरी।'],
     chest:['Use the same chest level and width convention as the tailor.','छाती उसी जगह नापें। चौड़ाई पूरी या आधी, दर्ज़ी से मिलाएँ।'],
     waist:['Use the agreed waistline. Check whether the tailor uses flat width or full girth.','तय कमर पर नापें। दर्ज़ी से पूछें कि आधी चौड़ाई चाहिए या पूरी।'],
     shoulder:['Use the agreed endpoints across the shoulders.','कंधे के तय दोनों बिंदुओं के बीच नापें।'],
@@ -94,11 +117,11 @@ function openReader(){
     const f=label(s.key),r=latest(s,s.key);
     if(s.pending)return w(f+' '+voiceMsg(s.pending.q)+' inches. Say confirm, or give a new reading.', f+' '+voiceMsg(s.pending.q)+' इंच। पक्का बोलें या सही नाप बताएं।');
     if(s.event==='compared'&&r){
-      if(r.match)return summary(s).all?w('All five numbers match this slip.','इस पर्ची के पाँचों नाप मिले।'):w(f+' matches. Say next to check another measurement.',f+' मिला। दूसरे नाप के लिए अगला बोलें।');
+      if(r.match)return summary(s).all?w('All '+total+' readings match this slip.','इस पर्ची के सभी '+total+' नाप मिले।'):w(f+' matches. Say next to check another measurement.',f+' मिला। दूसरे नाप के लिए अगला बोलें।');
       const source=r.echo?w(' This matches the earlier slip.',' यह पुरानी पर्ची से मिलता है।'):'';
       return w(f+' differs by '+voiceMsg(Math.abs(r.difference))+' inches.'+source+' Check the slip and measure again.',f+' में '+voiceMsg(Math.abs(r.difference))+' इंच का अंतर है।'+source+' पर्ची देखें और फिर नापें।');
     }
-    if(s.event==='end')return w('All five checked. '+summary(s).differences+' differ.','पाँचों जाँचे। '+summary(s).differences+' अलग हैं।');
+    if(s.event==='end')return w('All '+total+' checked. '+summary(s).differences+' differ.','सभी '+total+' नाप जाँचे। '+summary(s).differences+' अलग हैं।');
     return w('Say one '+f.toLowerCase()+' reading in inches.',f+' का एक नाप इंच में बोलें।');
   }
   function accept(text,mode='button'){
@@ -113,9 +136,8 @@ function openReader(){
     return talk();
   }
   function draw(){
-    const d={sleeve:'M144 29L190 104',length:'M65 32V171',shoulder:'M54 30H145',chest:'M55 69H145',waist:'M55 112H145'};
-    const ticks={sleeve:'M138 33l12 -8M184 108l12 -8',length:'M58 32h14M58 171h14',shoulder:'M54 22v16M145 22v16',chest:'M55 61v16M145 61v16',waist:'M55 104v16M145 104v16'};
-    $('drawing').innerHTML='<svg viewBox="0 0 200 190" fill="none" stroke="#426e60" stroke-width="2.5" stroke-linejoin="round"><path fill="#f0efdf" d="M83 14Q100 30 117 14L146 28L193 105L170 118L145 76L148 174H52L55 76L30 118L7 105L54 28Z"/><path d="M83 14Q100 51 117 14M96 33v32h8V33M54 28L55 76M146 28L145 76M53 162H147M13 96L36 109M187 96L164 109" stroke-width="1.75"/><path d="'+d[s.key]+' '+ticks[s.key]+'" stroke="#a44219" stroke-linecap="round" stroke-width="5.5"/></svg>';
+    // Only pass the active guide. Keep the reference measurements hidden.
+    $('drawing').innerHTML=plate(check.garment,s.key,{},hi);
   }
   function paintResult(){
     const v=$('verdict'),actions=$('choices'),r=latest(s,s.key);
@@ -137,7 +159,7 @@ function openReader(){
       v.append(nums);
       if(r.echo)v.append(log('b',w('This reading matches the earlier slip. Check the tag and measure again.','यह नाप पुरानी पर्ची से मिलता है। टैग देखें और दोबारा नापें।')));
       else if(!r.match)v.append(log('p',w('Check the endpoints and agreed tolerance with the tailor.','दर्ज़ी से नाप के बिंदु और स्वीकार्य अंतर पूछें।')));
-      else v.append(log('p',summary(s).all?w('All five readings match. The tailor decides fit.','पाँचों नाप मिले। फिट का फैसला दर्ज़ी करेंगे।'):w('Only this field was checked in this step. Say “next” or name a field.','अभी सिर्फ यह नाप जाँचा। “अगला” या नाप का नाम बोलें।')));
+      else v.append(log('p',summary(s).all?w('All '+total+' readings match. The tailor decides fit.','सभी '+total+' नाप मिले। फिट का फैसला दर्ज़ी करेंगे।'):w('Only this field was checked in this step. Say “next” or name a field.','अभी सिर्फ यह नाप जाँचा। “अगला” या नाप का नाम बोलें।')));
       add(w('Measure again','दोबारा नापें'),'measure again',r.match?'':'primary');
       if(summary(s).missing)add(w('Next measurement','अगला नाप'),'next',r.match?'primary':'');
     } else {
@@ -153,13 +175,14 @@ function openReader(){
     $('book').textContent=w('Fitting book','नाप बही');
     $('book').href=check.practice?'./?practice=1&lang='+(hi?'hi':'en'):'./';
     $('tag').textContent=w('Tape check','नाप जाँच');
-    $('slip').textContent=(check.practice?w('Practice  /  ','अभ्यास  /  '):'')+idText(check.target)+w('   /   Finished kurta','   /   तैयार कुर्ता');
-    $('title').textContent=w('Check the finished kurta.','तैयार कुर्ता जाँचें।');
+    const garment=garmentLabel(check.garment,hi);
+    $('slip').textContent=(check.practice?w('Practice  /  ','अभ्यास  /  '):'')+idText(check.target)+'   /   '+garment;
+    $('title').textContent=w('Check the finished '+garment.toLowerCase()+'.','तैयार '+garment+' जाँचें।');
     $('subtitle').textContent=w('Confirm the slip number and version on the garment tag. This check leaves the order unchanged.','टैग पर पर्ची का नंबर और संस्करण मिलाएँ। जाँच से ऑर्डर नहीं बदलेगा।');
     $('showqr').textContent=w('Check on another phone','दूसरे फ़ोन पर जाँचें');
     $('action').textContent=w('Measure  /  inches','नापें  /  इंच');
     $('field').textContent=label(s.key);
-    $('method').textContent=w(...content[s.key]);
+    $('method').textContent=w(...(content[s.key]||['Use the start and end points agreed with the tailor.','दर्ज़ी के तय किए दोनों बिंदुओं के बीच नापें।']));
     draw();paintResult();paintStatus();
     provider.render(['sarvam-failed','limit','network','silent','capture','other'].includes(failure));
     $('speak').textContent=w('Read aloud','सुनें');
@@ -186,7 +209,7 @@ function openReader(){
     $('heard').textContent=s.last?origin+' · '+s.last:'';
     const report=summary(s);
     $('ledger').textContent=w('Latest confirmed readings','पक्के किए हुए नाप');
-    $('score').textContent=(5-report.missing)+w(' of 5 checked',' / 5 जाँचे')+(report.differences?' · '+report.differences+w(' different',' अलग'):'');
+    $('score').textContent=(total-report.missing)+w(' of '+total+' checked',' / '+total+' जाँचे')+(report.differences?' · '+report.differences+w(' different',' अलग'):'');
     const rows=$('rows');rows.replaceChildren();
     for(const k of check.fields){
       const r=latest(s,k);
@@ -202,7 +225,7 @@ function openReader(){
     if(s.seen.length){
       if(!s.pending)$('returns').append(button(w('Return readings to tailor','दर्ज़ी को नाप लौटाएँ'),showReturn,'primary'));
       $('trail').append(log('p',w('Reading history','जाँच का इतिहास'),'eyebrow'),log('small',w('Tape / slip · difference','फीता / पर्ची · अंतर')));
-      for(const row of s.seen.slice(-15).reverse())$('trail').append(log('p',observationText(row,hi)+(row.echo?' · '+w('matches ','मिला ')+idText(check.source):''),'record'));
+      for(const row of s.seen.slice(-15).reverse())$('trail').append(log('p',observationText(row,hi,check.garment)+(row.echo?' · '+w('matches ','मिला ')+idText(check.source):''),'record'));
     }
     $('limits').textContent=w('Check the same landmarks and width convention as the tailor. An exact number alone cannot establish fit.','दर्ज़ी के बताए बिंदुओं और चौड़ाई के हिसाब से नापें। सिर्फ अंक मिलना अच्छी फिट की गारंटी नहीं है।');
     $('privacy').textContent=w('Session only. Copy a return code before leaving. Naap saves no audio. Browser speech may use an online service. Share links only with the worker.','पेज छोड़ने से पहले कोड कॉपी करें। Naap ऑडियो सेव नहीं करता। ब्राउज़र आवाज़ पहचानने के लिए ऑनलाइन सेवा ले सकता है। लिंक केवल कारीगर को दें।');
@@ -224,7 +247,7 @@ function openReader(){
       catch{out.focus();out.select();status.textContent=w('Copy the selected text.','चुना हुआ कोड कॉपी करें।');}
     },'primary');
     popup(w('Return readings','नाप लौटाएँ'),[
-      log('b',idText(check.target)),log('p',w('Send this code back privately. On the saved slip, open Check garment and paste it to compare against the current version.','कोड दर्ज़ी को निजी तौर पर भेजें। पर्ची में “कुर्ता जाँचें” खोलकर कोड डालें।')),
+      log('b',idText(check.target)),log('p',w('Send this code back privately. On the saved slip, open Check garment and paste it to compare against the current version.','कोड दर्ज़ी को निजी तौर पर भेजें। पर्ची में नाप जाँचने का विकल्प खोलकर कोड डालें।')),
       out,copy,status,log('small',w('Includes first and latest confirmed numbers and the slip reference. Anyone with the code can read them. It does not verify who took the measurements.','इसमें पहले और आखिरी पक्के नाप और पर्ची की पहचान है। यह नाप लेने वाले की पुष्टि नहीं करता।'))]);
   }
   $('showqr').hidden=['localhost','127.0.0.1','[::1]'].includes(location.hostname);
@@ -233,7 +256,7 @@ function openReader(){
     if(hi)url.searchParams.set('lang','hi');else url.searchParams.delete('lang');
     const safe=new URL('./',url.origin);
     safe.search='?check='+(demo?'demo':'1')+(hi?'&lang=hi':'');safe.hash=demo?'':check.token;
-    const tip=log('p',w('Share only with the worker. This snapshot contains slip numbers, versions and measurements. A changed order needs a fresh link.','लिंक सिर्फ कारीगर को दें। इसमें पर्ची का नंबर, संस्करण और नाप हैं। बदलाव के बाद नया लिंक दें।'));
+    const tip=log('p',w('Share only with the worker. This snapshot contains the garment type, slip numbers, versions and measurements. A changed order needs a fresh link.','लिंक सिर्फ कारीगर को दें। इसमें कपड़े का प्रकार, पर्ची का नंबर, संस्करण और नाप हैं। बदलाव के बाद नया लिंक दें।'));
     popup(w('Scan to start a fresh check','नई जाँच के लिए स्कैन करें'),[qrTile(safe.href,w('Check link','जाँच लिंक')),tip]);
   };
   $('close').onclick=()=>$('pop').close();

@@ -1,6 +1,8 @@
 import { nextReading, deskCommand, hasDraftDetails, listOrders, countsFor, dueLabel, dayOffset, localDay } from './workday.mjs';
 import { fitAttempt, requestFit } from './interpret.mjs';
-import { kurtaDiagram, measurementGlyph, emptyBookArt } from './kurta.mjs';
+import { GARMENTS, GROUPS, fieldsFor, garmentLabel, maxInches, garmentKey } from './garments.mjs';
+import { plate, smallPlate } from './plates.mjs';
+import { emptyBookArt } from './kurta.mjs';
 import { editDigits, validInches } from './keypad.mjs';
 import { checkPanel } from './pass.mjs';
 import { seedPracticeBook } from './check.mjs';
@@ -10,7 +12,7 @@ import { speechTurns, explicitRepeat } from './speech.mjs';
 import { speechProvider } from './provider.mjs';
 import { parseBackup, parseStoredBook, assertCanRestore, MAX_BACKUP_BYTES } from './backup.mjs';
 import { referenceFit, differences, describeFit, basisName, shareText, displayNumber } from './slip.mjs';
-import { FIELDS, createInitialState } from './core.mjs';
+import { FIELDS as KURTA_FIELDS, createInitialState } from './core.mjs';
 
 const practiceRoute = new URLSearchParams(location.search).get('practice') === '1';
 const STORAGE_KEY = practiceRoute ? 'naap.practice.v1' : 'naap.fitting-book.v1';
@@ -156,12 +158,130 @@ function persist() {
   }
 }
 
+
+// The customer and the garment are independent. Once there are readings,
+// the only path to an empty replacement form is an explicit confirmation.
+const garmentOf = item=>item?.garment || 'kurta';
+const titleFor = item=>garmentLabel(item,preferences.language==='hi');
+const primaryField = order=>fieldsFor(order).find(f=>f.key==='sleeve') || fieldsFor(order)[0];
+function summarySize(order) {
+  const field=primaryField(order);
+  return titleFor(order)+' · '+fieldLabel(field)+' '+displayNumber(order.measurements[field.key])+'″';
+}
+function exampleSizes(item) {
+  const values={length:40,width:44,pallu:42,drop:39,bust:36,chest:38,waist:32,shoulder:17,sleeve:22.5,
+    neck:15,armhole:16,bicep:12,frontNeck:6,backNeck:8,hip:38,thigh:22,knee:16,bottom:14,inseam:30,rise:11,flare:80};
+  const g=garmentOf(item);
+  values.length=({sari:216,dupatta:90,shawl:80,dhoti:160,mundu:80,lungi:80,shirt:29,tshirt:27,polo:27,
+    shorts:18,top:24,blouse:15,choli:15,jacket:26,waistcoat:25,nehru:26,hoodie:27,sweatshirt:27})[g]||40;
+  if(['blouse','choli','polo','tshirt'].includes(g))values.sleeve=8;
+  return values;
+}
+const padLimit=()=>maxInches(currentItem(),FIELDS[padIndex].key);
+const guideHint=(item,k)=>{
+  if(k==='length'&&maxInches(item,k)>100)return words('Full fabric length in inches','कपड़े की पूरी लंबाई, इंच में');
+  const hints={
+    width:['Across the fabric','कपड़े की चौड़ाई'],drop:['Waist to hem','कमर से नीचे के किनारे तक'],
+    pallu:['Shoulder to the end of the pallu','कंधे से पल्लू के छोर तक'],
+    inseam:['Crotch seam to hem','अंदर की सिलाई से मोहरी तक'],
+    rise:['Waistband to crotch seam','कमर से आसन की सिलाई तक'],
+    bottom:['Around one leg opening','एक मोहरी का पूरा घेरा'],
+    frontNeck:['Front neckline depth','आगे गले की गहराई'],backNeck:['Back neckline depth','पीछे गले की गहराई'],
+    flare:['Around the hem','नीचे का पूरा घेरा']
+  };
+  return hints[k]?words(...hints[k]):'';
+};
+function renderGarment(item,locked) {
+  const g=garmentOf(item), name=titleFor(item);
+  const control=$('garment-control');
+  control.hidden=locked;
+  $('pick-garment').disabled=crossTabConflict;
+  $('garment-title').textContent=words('Garment','पोशाक');
+  $('garment-name').textContent=name;
+  if(control.dataset.garment!==g){
+    $('garment-art').innerHTML=plate(g,null,{},false);
+    control.dataset.garment=g;
+  }
+  $('garment-label').textContent=locked?name+' · '+words('inches','इंच'):'';
+  $('garment-label').hidden=!locked;
+  $('guide-garment').textContent=name;
+  $('repeat-button').textContent=words('Use for new '+garmentLabel(item).toLowerCase(),'इन्हीं नापों से नया ऑर्डर');
+  $('basis').options[2].textContent=words('Finished '+garmentLabel(item).toLowerCase(),g==='kurta'?'कुर्ते से':name+' से');
+  $('command-input').placeholder=words('e.g. ','जैसे ')+(!item?.customer?
+    words('New '+garmentLabel(item).toLowerCase()+' for Ravi','रवि के लिए '+garmentLabel(item,true)):
+    FIELDS.slice(0,2).map(f=>fieldLabel(f)+' '+exampleSizes(item)[f.key]).join(', '));
+  $('job-note').placeholder=g==='sari'?words('e.g. Silk, fall and pico','जैसे सिल्क, फॉल और पीको'):
+    words('e.g. Blue linen, two side pockets','जैसे नीला लिनन, दो साइड जेब');
+}
+function selectGarment(key) {
+  const d=state.draft;
+  if(garmentOf(d)===key){closeDialog();return;}
+  const change=()=>{
+    closeDialog();
+    if(d!==state.draft||crossTabConflict)return;
+    if(runCommand('garment '+key,'controls')){
+      $('prior-fits').hidden=true;
+      if(!state.draft.customer && !window.matchMedia('(max-width:640px)').matches)$('customer-input').focus({preventScroll:true});
+    }
+  };
+  const n=Object.keys(d?.measurements||{}).length;
+  if(!n)return change();
+  openDialog(words('Switch to '+titleFor(key)+'?','अब '+titleFor(key)+' चुनें?'),
+    words('Clear the '+n+' measurements taken for this '+garmentLabel(d).toLowerCase()+'? The customer, date and notes will stay.',
+      'इस '+titleFor(d)+' के दर्ज नाप ('+n+') हटेंगे। नाम, तारीख और नोट रहेंगे।'),
+    {actions:[{label:words('Keep '+titleFor(d),titleFor(d)+' रखें'),action:closeDialog},
+      {label:words('Clear sizes and switch','नाप हटाकर बदलें'),action:change,primary:true}]});
+}
+function openGarments() {
+  if(currentOrder()||state.draft?.copiedFrom||crossTabConflict)return;
+  const current=garmentOf(currentItem()), hi=preferences.language==='hi';
+  const search=element('input',{type:'search',placeholder:words('Search garments in English or हिन्दी','हिन्दी या अंग्रेज़ी में खोजें'),
+    'aria-label':words('Search garments','पोशाक खोजें'),autocomplete:'off',id:'garment-search'});
+  const body=element('div',{class:'garment-picker'}), list=element('div',{class:'garment-groups'});
+  const common=['kurta','sari','blouse','shirt','pants','jeans','trousers','tshirt','dhoti'];
+  const draw=()=>{
+    const q=search.value.toLowerCase().normalize('NFC').trim().replace(/[ -]/g,'');
+    const results=GARMENTS.filter(g=>g.aliases.some(a=>a.replace(/[ -]/g,'').includes(q)));
+    list.replaceChildren();
+    const group=(title,items)=>{
+      if(!items.length)return;
+      const grid=element('div',{class:'garment-grid'});
+      list.append(element('h3',{text:title}),grid);
+      for(const g of items){
+        const icon=element('span',{class:'garment-thumb','aria-hidden':'true'});
+        icon.innerHTML=plate(g.key,null,{},hi);
+        const button=element('button',{type:'button','aria-pressed':String(current===g.key),
+          'aria-label':hi?g.hi:g.label,onclick:()=>selectGarment(g.key)},[icon,element('span',{},[
+            element('b',{text:hi?g.hi:g.label}),element('small',{text:hi?g.label:g.hi})])]);
+        grid.append(button);
+      }
+    };
+    if(q){
+      group(words('Matching garments','मिलती पोशाकें'),results);
+      if(!results.length)list.append(element('p',{text:words('No matches. Try a garment name like “Sari” or “पैंट”.','इस नाम से कोई पोशाक नहीं मिली। “साड़ी” या “पैंट” आज़माएँ।')}));
+    }else{
+      group(words('Common orders','अक्सर सिले जाने वाले कपड़े'),common.map(k=>GARMENTS.find(g=>g.key===k)));
+      GROUPS.forEach((names,i)=>group(words(...names),results.filter(g=>g.group===i&&!common.includes(g.key))));
+    }
+    list.scrollTop=0;
+  };
+  search.addEventListener('input',draw);
+  search.addEventListener('keydown',e=>{if(e.key==='Enter'&&list.querySelectorAll('button').length===1)list.querySelector('button').click();});
+  body.append(search,list);draw();
+  openDialog(words('Choose a garment','पोशाक चुनें'),body,{eyebrow:words('NEW ORDER','नया ऑर्डर')});
+  if(!window.matchMedia('(max-width:640px)').matches)search.focus({preventScroll:true});
+}
+
+
+let FIELDS=KURTA_FIELDS, rowGarment='';
 function makeMeasurementRows(){
+  rowGarment=garmentOf(currentItem());
+  FIELDS=fieldsFor(rowGarment);
   $('empty-illustration').innerHTML=emptyBookArt();
   $('measurement-rows').replaceChildren(...FIELDS.map((field,i)=>{
     const key=field.key;
     const glyph=element('span',{class:'small-garment'});
-    glyph.innerHTML=measurementGlyph(key);
+    glyph.innerHTML=smallPlate(rowGarment,key);
     const action=element('button',{type:'button',class:'measure-name',onclick:()=>openPad(i)},[
       glyph,element('span',{},[element('b',{id:'label-'+key}),element('small',{id:'translation-'+key})])
     ]);
@@ -178,12 +298,15 @@ function makeMeasurementRows(){
 }
 
 function focusGuide(index){
-  guide=index;
+  guide=FIELDS[index]?index:0;
   const f=FIELDS[guide], item=currentItem();
-  $('drawing').innerHTML=kurtaDiagram(f.key,item?.measurements||{},preferences.language==='hi');
+  $('drawing').innerHTML=plate(garmentOf(item),f.key,item?.measurements||{},preferences.language==='hi');
   const value=item?.measurements[f.key];
   $('caption').textContent=fieldLabel(f)+(finite(value)?'  ·  '+displayNumber(value)+'″':'');
-  FIELDS.forEach((field,i)=>$('row-'+field.key).classList.toggle('guided',i===index));
+  const hint=guideHint(item,f.key);
+  $('guide-tip').hidden=!hint;
+  $('guide-tip').textContent=hint;
+  FIELDS.forEach((field,i)=>$('row-'+field.key).classList.toggle('guided',i===guide));
 }
 
 function paintRows(item,draft,isSaved,changes) {
@@ -198,7 +321,7 @@ function paintRows(item,draft,isSaved,changes) {
     for(const dir of ['less','more']){
       const b=$(dir+'-'+key);
       b.hidden=isSaved;
-      b.disabled=readOnly||!filled||(dir==='less'?value<=1:value>=100);
+      b.disabled=readOnly||!filled||(dir==='less'?value<=1:value>=maxInches(item,key));
       b.setAttribute('aria-label',field+(dir==='less'?words(' minus ¼ inch',' ¼ इंच कम'):words(' plus ¼ inch',' ¼ इंच अधिक')));
     }
     const change=changes[key], was=change?.from;
@@ -207,7 +330,7 @@ function paintRows(item,draft,isSaved,changes) {
     $('change-'+key).textContent=filled&&finite(was)&&was!==value?displayNumber(was)+'″ →':filled?'✓':'';
   }
   const total=FIELDS.length-missingFields().length;
-  $('measure-count').textContent=total+'/5  ·  '+words('inches','इंच');
+  $('measure-count').textContent=total+'/'+FIELDS.length+'  ·  '+words('inches','इंच');
   focusGuide(guide);
 }
 
@@ -248,7 +371,7 @@ function openPad(i){
   const f=FIELDS[i], old=state.draft?.measurements[f.key];
   padIndex=i; buffer=''; firstKey=true;
   $('pad-title').textContent=fieldLabel(f)+'  ·  '+words('inches','इंच');
-  $('pad-saved').textContent=finite(old)?words('Current ','अभी ')+displayNumber(old)+'″':(i+1)+' / 5';
+  $('pad-saved').textContent=finite(old)?words('Current ','अभी ')+displayNumber(old)+'″':(i+1)+' / '+FIELDS.length;
   $('pad-close').setAttribute('aria-label',t('close'));
   $('digits').replaceChildren(...['1','2','3','4','5','6','7','8','9','.','0','erase','¼','½','¾'].map(k=>
     element('button',{type:'button',class:['¼','½','¾'].includes(k)?'fraction':'',text:k==='erase'?'⌫':k,
@@ -261,22 +384,22 @@ function digit(key){
   const v=state.draft?.measurements[FIELDS[padIndex].key];
   if(firstKey && finite(v) && ['¼','½','¾','.','erase'].includes(key)) buffer=key==='.'?String(Math.trunc(v)):String(v);
   firstKey=false;
-  buffer=editDigits(buffer,key);
+  buffer=editDigits(buffer,key,{maximum:padLimit()});
   renderPad();
 }
 function nextMissing(){
   return FIELDS.findIndex((f,i)=>i!==padIndex && !finite(state.draft?.measurements[f.key]));
 }
 function renderPad(){
-  const valid=validInches(buffer);
+  const valid=validInches(buffer,padLimit());
   $('pad-value').textContent=valid?displayNumber(+buffer)+'″':buffer||'—';
-  $('pad-help').textContent=buffer&&!valid?words('Enter 1 to 100 in steps of ¼ inch.','1 से 100 तक, ¼ इंच के अंतर में।'):words('Use ¼, ½ or ¾ for fractions.','चौथाई, आधा या पौना जोड़ें।');
+  $('pad-help').textContent=buffer&&!valid?words('Enter 1 to '+padLimit()+' in steps of ¼ inch.','1 से '+padLimit()+' तक, ¼ इंच के अंतर में।'):words('Use ¼, ½ or ¾ for fractions.','चौथाई, आधा या पौना जोड़ें।');
   $('pad-next').disabled=!valid;
   const next=nextMissing();
   $('pad-next').textContent=next===-1?words('Apply','दर्ज करें'):words('Next','अगला')+' · '+fieldLabel(FIELDS[next])+' →';
 }
 function applyPad(){
-  if(!validInches(buffer))return;
+  if(!validInches(buffer,padLimit()))return;
   const key=FIELDS[padIndex].key, value=Number(buffer);
   if(!fieldCommand(key+' '+value) || state.draft?.measurements[key]!==value) {
     $('pad').close();focusGuide(padIndex);$('fit-feedback').scrollIntoView({block:'nearest'});return;
@@ -296,7 +419,8 @@ function translateInterface() {
   $('lang-en').setAttribute('aria-pressed',String(preferences.language === 'en'));
   $('lang-hi').setAttribute('aria-pressed',String(preferences.language === 'hi'));
   $('customer-input').placeholder=state.orders.length?t('namePlaceholder'):words('e.g. Meera','जैसे मीरा');
-  $('search').placeholder=t('search');
+  $('search').placeholder=words('Name, garment or slip number','नाम, पोशाक या पर्ची नंबर');
+  $('search').setAttribute('aria-label',$('search').placeholder);
   $('job-note').placeholder=t('notePlaceholder');
   $('backup-button').setAttribute('aria-label',t('backupTitle'));
   $('undo-button').setAttribute('aria-label',t('undo'));
@@ -306,6 +430,9 @@ function translateInterface() {
   $('due-date').setAttribute('aria-label',words('Delivery date','देने की तारीख'));
   $('speech-language').value = preferences.speechLanguage;
   $('auto-readback').checked = Boolean(preferences.autoReadback);
+  translateRows();
+}
+function translateRows(){
   for (const field of FIELDS) {
     $(`label-${field.key}`).textContent = fieldLabel(field);
     $(`translation-${field.key}`).textContent = preferences.language === 'hi' ? field.label : field.hi;
@@ -357,7 +484,8 @@ function localizedProblem(problem) {
   if (problem.startsWith('No exact customer')) return 'ग्राहक नहीं मिला। नाम या पर्ची नंबर बोलें।';
   if (problem.startsWith('An identical open job')) return 'ऐसा काम पहले से है। उसी नाप से नया कुर्ता बनाने के लिए पिछली पर्ची खोलें।';
   if (problem.startsWith('You named')) return 'एक नाप दो बार सुना। उसका आखिरी मान बोलें।';
-  if (problem.startsWith('This kurta template')) return 'बाएँ और दाएँ के अलग नाप नोट में रखें। एक साझा नाप बोलें।';
+  if (problem.startsWith('For ') && problem.includes(' give ')) return 'इस पोशाक के नाप बोलें। '+FIELDS.map(f=>f.hi).join(', ')+'। कोई नाप नहीं बदला।';
+  if (problem.includes('template uses one shared value')) return 'बाएँ और दाएँ के अलग नाप नोट में रखें। एक साझा नाप बोलें।';
   if (problem.startsWith('Before saving, add:')) return `सेव करने से पहले जोड़ें: ${!currentItem()?.customer ? 'ग्राहक का नाम, ' : ''}${missingFields().map(fieldLabel).join(', ')}।`;
   let translated = problem;
   for (const field of FIELDS) translated = translated.replace(new RegExp(`${field.label}:`,'g'),`${field.hi}:`);
@@ -379,9 +507,20 @@ function feedbackMessage() {
     const proposed=c.proposed!=null?words('That would change '+f+' from '+c.before+' to '+c.proposed+' inches. ', f+' '+c.before+' से '+c.proposed+' इंच हो जाएगा। '):'';
     return proposed+words('Nothing changed. Restate the final '+f.toLowerCase()+' in inches, or say “keep previous”.','नाप नहीं बदला। '+f+' का पूरा नाप इंच में बोलें या कहें “पहले जैसा रखो”।')+(c.multiple?words(' Repeat the other values separately.',' बाकी नाप अलग बोलें।'):'');
   }
+  if(state.nameUnclear && state.draft && !state.draft.customer)return words(
+    'I caught the measurements. Please say “customer” followed by the name, or enter it above.',
+    'नाप दर्ज हैं। “ग्राहक” बोलकर नाम बताएँ या ऊपर लिखें।');
+  if(state.fabricConversion && state.draft && !state.needsClarification?.length) {
+    const c=state.fabricConversion;
+    const source=c.amount+' '+(c.yards?words('yd','गज'):words('m','मीटर'));
+    const target=displayNumber(c.inches)+'″';
+    const next=nextReading(state);
+    return source+(c.rounded?words(' rounded to ',' का नज़दीकी नाप '):' = ')+target+
+      (next?words('. Next, '+next.label.toLowerCase()+' in inches?','। अब '+next.hi+' कितने इंच?'):'');
+  }
   if (state.pendingChoice) {
     const choices=state.pendingChoice.orderIds.map(id=>state.orders.find(o=>o.id===id)).filter(Boolean);
-    return t('askChoice')+' '+choices.map(o=>[o.id,o.customer,fieldLabel(FIELDS[4])+' '+o.measurements.sleeve,o.dueDate && dateLabel(o.dueDate)].filter(Boolean).join(' ')).join(', ');
+    return t('askChoice')+' '+choices.map(o=>[o.id,o.customer,summarySize(o),o.dueDate && dateLabel(o.dueDate)].filter(Boolean).join(' ')).join(', ');
   }
   if (!state.needsClarification?.length) {
     if (state.pendingConfirmation && state.message.startsWith('To save this reviewed')) return t('confirmNext');
@@ -390,8 +529,8 @@ function feedbackMessage() {
     if (state.lastIntent==='basis') return basisName(currentItem(),preferences.language);
     if (state.lastIntent==='repeat') {
       const d=state.draft;
-      return preferences.language==='hi' ? d.customer+' का नया कुर्ता। नाप '+d.copiedFrom.orderId+' से लिए। बदलाव बोलें या नाप सुनें।' :
-        'New kurta for '+d.customer+' from '+d.copiedFrom.orderId+'. Say a change or ask for a review.';
+      return preferences.language==='hi' ? d.customer+' · '+titleFor(d)+'। नाप '+d.copiedFrom.orderId+' से लिए। बदलाव बोलें या नाप सुनें।' :
+        'New '+titleFor(d).toLowerCase()+' for '+d.customer+' from '+d.copiedFrom.orderId+'. Say a change or ask for a review.';
     }
     if (state.lastIntent==='draft' && state.draft) {
       const next=nextReading(state);
@@ -424,7 +563,7 @@ function feedbackMessage() {
   if (state.lastIntent === 'discard') return 'ड्राफ्ट हटा दिया गया। पक्के नाप सुरक्षित हैं। “वापस” बोलकर ड्राफ्ट वापस ला सकते हैं।';
   if (state.lastIntent === 'unchanged') return 'ये नाप ड्राफ्ट में पहले से हैं। “नाप सुनाओ” बोलकर जाँचें।';
   if (state.lastIntent === 'list') return state.orders.length ? `${state.orders.length} पक्की पर्चियाँ हैं। ${state.orders.map(o=>`${o.id}, ${o.customer}`).join('। ')}` : 'अभी कोई पक्की पर्ची नहीं है।';
-  if (state.lastIntent === 'delivered')return item.customer+' का कुर्ता दे दिया।';
+  if (state.lastIntent === 'delivered')return item.customer+' · '+titleFor(item)+' दे दिया।';
   if (state.lastIntent === 'reopen')return item.customer+' का काम फिर शुरू हुआ।';
   if (state.lastIntent === 'ready') return `${item?.customer ?? ''} की पर्ची तैयार है। पुराने नाप नहीं बदले।`;
   if (state.lastIntent === 'demo') return t('practiceToast');
@@ -444,14 +583,19 @@ function render() {
   const draft = state.draft;
   const order = currentOrder();
   const isSaved = !draft && Boolean(order);
+  FIELDS=fieldsFor(item);
+  if(rowGarment!==garmentOf(item)){
+    makeMeasurementRows(); translateRows();
+  }
   const wholeChanges=renderFitting(item,draft,order);
   renderCoach();
   renderTrial();
-  $('sheet-heading').textContent = item?.customer || t('yourNextFitting');
+  $('sheet-heading').textContent = item?.customer || words('New '+garmentLabel(item).toLowerCase(),titleFor(item)+' · नया ऑर्डर');
+  $('sheet-heading').parentElement.classList.toggle('visually-hidden',!item?.customer);
   $('customer-form').hidden = Boolean(item?.customer);
   $('rename').hidden=!(draft?.customer && !draft.orderId && !draft.copiedFrom);
   $('rename').textContent=words('Edit name','नाम बदलें');
-  $('garment-label').textContent = t('garmentLabel');
+  renderGarment(item,!!(isSaved||draft?.copiedFrom||draft?.orderId));
   $('revision-label').textContent = draft ? (draft.orderId?draft.orderId+' · v'+(draft.baseVersion+1):'') : order ? `${order.id} · v${order.version}` : '';
   const canChange=!isSaved&&!crossTabConflict;
   $('fitting-meta').hidden=!item?.customer;
@@ -461,7 +605,6 @@ function render() {
   $('job-note').hidden=isSaved;
   $('confirmed-note').hidden=!isSaved;
   $('confirmed-note').textContent=item?.notes||'—';
-  $('job-note').placeholder=words('e.g. Blue linen, two side pockets','जैसे नीला लिनन, दो साइड जेब');
   if (document.activeElement !== $('due-date')) $('due-date').value = item?.dueDate || '';
   $('due-date').hidden=isSaved;
   $('due-text').hidden=!isSaved;
@@ -489,12 +632,12 @@ function render() {
   if(!isSaved && !state.pendingConfirmation){
     const missing=missingFields().length;
     $('save-hint').textContent=!item?.customer?words('Customer name needed','ग्राहक का नाम चाहिए'):
-      missing?words(missing+' still to measure',missing+' नाप बाकी'):words('All five taken','पाँचों नाप दर्ज');
+      missing?words(missing+' still to measure',missing+' नाप बाकी'):words('All '+FIELDS.length+' taken','सभी नाप दर्ज');
   }
   $('feedback-message').textContent = feedbackMessage();
   const feedback = $('fit-feedback');
   feedback.className = `fit-feedback${state.needsClarification?.length ? ' error-feedback' : state.pendingConfirmation ? ' review-ready' : state.lastIntent === 'confirm' ? ' saved-feedback' : ''}`;
-  feedback.hidden=!(state.needsClarification?.length||state.pendingCheck||state.pendingConfirmation||customFeedback&&customFeedback!=='demoPrompt'||state.lastIntent==='confirm');
+  feedback.hidden=!(state.nameUnclear||state.fabricConversion||state.needsClarification?.length||state.pendingCheck||state.pendingConfirmation||customFeedback&&customFeedback!=='demoPrompt'||state.lastIntent==='confirm');
   $('keep-value')?.remove();
   if(state.pendingCheck)feedback.append(element('button',{id:'keep-value',type:'button',class:'button button-outline',text:words('Keep previous','पहले जैसा रखें'),onclick:()=>runCommand('keep previous','controls')}));
   const reasons = state.needsClarification?.slice(1) || [];
@@ -537,7 +680,7 @@ function suggestFits(){
   const found=q && !draftUsed()?listOrders(state.orders,{today:dateToday(),query:q}).slice(0,4):[];
   panel.hidden=!found.length;
   panel.replaceChildren(...found.map(o=>element('button',{type:'button',onclick:()=>openJob(o.id,true)},[
-    element('span',{text:o.customer+' · '+o.id+' · '+fieldLabel(FIELDS[4])+' '+displayNumber(o.measurements.sleeve)+'″'}),
+    element('span',{text:o.customer+' · '+o.id+' · '+summarySize(o)}),
     element('b',{text:words('Reuse fit','यही नाप लें')+' ↗'})
   ])));
 }
@@ -573,7 +716,7 @@ function renderOrders(){
   list.replaceChildren(...sorted.map(o=>{
     const dayType=o.status!=='open'?o.status:!o.dueDate?'none':o.dueDate<day?'late':o.dueDate===day?'today':'soon';
     const name=element('span',{class:'row-customer',text:o.customer});
-    const detail=element('span',{class:'order-sub',text:o.id+'  ·  '+words('Kurta','कुर्ता')+'  ·  '+fieldLabel(FIELDS[4])+' '+displayNumber(o.measurements.sleeve)+'″'});
+    const detail=element('span',{class:'order-sub',text:o.id+'  ·  '+summarySize(o)});
     const due=element('span',{class:'date-stamp '+dayType,text:o.status==='open'?dueLabel(o,day,hi):phaseName(o.status)});
     const button=element('button',{type:'button',class:'order-line',onclick:()=>openJob(o.id)},[
       element('span',{class:'customer-initial',text:o.customer[0]?.toUpperCase()}),element('span',{class:'order-info'},[name,detail]),due
@@ -587,7 +730,7 @@ function renderOrders(){
   if(count.all&&!sorted.length){
     list.append(element('p',{class:'none-here',text:query?t('noMatches'):words('No orders in this group.','इस सूची में कोई ऑर्डर नहीं।')}));
     if(query&&!draftUsed()&&/^[\p{L}\p{M} .’'\-]{1,60}$/u.test(query)){
-      list.append(element('button',{type:'button',class:'button button-outline',text:words('New kurta for ','नया कुर्ता · ')+query,onclick:()=>{
+      list.append(element('button',{type:'button',class:'button button-outline',text:words('New order for ','नया ऑर्डर · ')+query,onclick:()=>{
         requestNewFitting();$('customer-input').value=query;inputName();
       }}));
     }else list.append(element('button',{type:'button',class:'button button-outline',text:labels.all,onclick:()=>{orderFilter='all';$('search').value='';renderOrders();}}));
@@ -686,11 +829,15 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
     stopVoice();
     return true;
   }
-  if (/^(?:check garment|check this garment|check kurta|check this kurta|tape check|कुर्ता जाँचें|कुर्ता जांचो|कुर्ता जाँचो|नाप मिलाओ)[.!?।]*$/iu.test(command) && !state.draft && currentOrder() && !state.pendingCheck) {
+  const checkName = command.replace(/[.!?।]+$/u,'').match(/^(?:check (?:this )?(.+)|(.+) (?:जाँचें|जांचो|जाँचो))$/iu);
+  if (!state.draft && currentOrder() && !state.pendingCheck &&
+    (/^(?:check garment|check this garment|tape check|पोशाक जाँचें|नाप मिलाओ)[.!?।]*$/iu.test(command) ||
+      (checkName && garmentKey(checkName[1]||checkName[2])===currentOrder().garment))) {
     showTape(currentOrder());
     return true;
   }
-  const before = copy(currentItem()?.measurements || {});
+  let before = copy(currentItem()?.measurements || {});
+  const wasGarment=garmentOf(currentItem());
   const prev = state;
   try {
     const context={now:new Date(),source};
@@ -712,13 +859,15 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
     if (source === 'voice') transcriptProvider = provider.id;
     if (state.lastIntent==='confirm' || state.lastIntent==='list') $('search').value='';
     lastChanges={};
+    FIELDS=fieldsFor(currentItem());
+    if(wasGarment!==garmentOf(currentItem())){before={};guide=0;}
     const after=currentItem()?.measurements || {};
     if (!state.needsClarification?.length) for (const field of FIELDS) {
       if (finite(after[field.key]) && after[field.key] !== before[field.key]) lastChanges[field.key]={from:before[field.key],to:after[field.key]};
     }
     if (['edit','open','discard','repeat'].includes(state.lastIntent)) lastChanges={};
     if(state.lastIntent==='confirm'){orderFilter='all';guide=0;}
-    else if(['repeat','open','edit'].includes(state.lastIntent))guide=4;
+    else if(['repeat','open','edit'].includes(state.lastIntent))guide=FIELDS.indexOf(primaryField(currentItem()));
     else if(state.pendingCheck)guide=FIELDS.findIndex(f=>f.key===state.pendingCheck.key);
     else if(source!=='controls'&&Object.keys(lastChanges).length)guide=FIELDS.findIndex(f=>f.key===Object.keys(lastChanges).at(-1));
     else if(!currentItem()?.customer)guide=0;
@@ -990,7 +1139,7 @@ function requestNewFitting() {
 }
 function showTape(order) {
   if(!order||!currentSlip(order))return;
-  const title=words('Check the finished kurta','तैयार कुर्ता जाँचें');
+  const title=words('Check the finished '+garmentLabel(order).toLowerCase(),'तैयार '+titleFor(order)+' जाँचें');
   try {
     const body=checkPanel({order,orders:state.orders,practice:practiceBook,hi:preferences.language==='hi',el:element,current:()=>currentSlip(order)});
     openDialog(title,body,{eyebrow:'NAAP  /  '+order.id+' v'+order.version,actions:[{label:t('close'),action:closeDialog}]});
@@ -1003,10 +1152,10 @@ function openOrderDialog(id) {
   if(!order) return;
   const body=element('div');
   body.append(element('strong',{class:'phase '+order.status,text:phaseName(order.status)}));
-  body.append(element('p',{class:'dialog-subtitle',text:`${order.id} · ${preferences.language==='hi'?'कुर्ता':'Kurta'} · ${t('version')} ${order.version}${order.dueDate?` · ${t('due')} ${dateLabel(order.dueDate,true)}`:''}${practiceBook||order.demo?` · ${t('sample')}`:''}`}));
+  body.append(element('p',{class:'dialog-subtitle',text:`${order.id} · ${titleFor(order)} · ${t('version')} ${order.version}${order.dueDate?` · ${t('due')} ${dateLabel(order.dueDate,true)}`:''}${practiceBook||order.demo?` · ${t('sample')}`:''}`}));
   const table=element('table',{class:'slip-table'},[
     element('thead',{},[element('tr',{},[element('th',{text:t('measurement')}),element('th',{text:t('inches')})])]),
-    element('tbody',{},FIELDS.map(field=>element('tr',{},[element('td',{text:fieldLabel(field)}),element('td',{text:displayNumber(order.measurements[field.key])})])))
+    element('tbody',{},fieldsFor(order).map(field=>element('tr',{},[element('td',{text:fieldLabel(field)}),element('td',{text:displayNumber(order.measurements[field.key])})])))
   ]);
   body.append(element('p',{class:'slip-convention',text:basisName(order,preferences.language)}));
   const ref=referenceFit(order,state.orders);
@@ -1019,17 +1168,17 @@ function openOrderDialog(id) {
   }
   if(order.version>1 && order.copiedFrom) body.append(element('p',{text:t('source')+' '+order.copiedFrom.orderId+' v'+order.copiedFrom.version}));
   body.append(table);
-  body.append(element('button',{class:'button button-outline',type:'button',text:words('Check garment','कुर्ता जाँचें'),onclick:()=>showTape(order)}));
+  body.append(element('button',{class:'button button-outline',type:'button',text:words('Check garment','पोशाक जाँचें'),onclick:()=>showTape(order)}));
   if(order.notes) body.append(element('p',{class:'slip-note',text:order.notes}));
   body.append(element('h3',{class:'history-heading',text:t('history')}));
   const versions=Array.isArray(order.versions)?[...order.versions].reverse():[];
   versions.forEach((version,index)=>{
     const previous=versions[index+1];
-    const changes=previous?FIELDS.filter(f=>previous.measurements?.[f.key]!==version.measurements?.[f.key]).map(f=>`${fieldLabel(f)} ${displayNumber(previous.measurements?.[f.key])} → ${displayNumber(version.measurements?.[f.key])}`).join(' · '):t('created');
+    const changes=previous?fieldsFor(order).filter(f=>previous.measurements?.[f.key]!==version.measurements?.[f.key]).map(f=>`${fieldLabel(f)} ${displayNumber(previous.measurements?.[f.key])} → ${displayNumber(version.measurements?.[f.key])}`).join(' · '):t('created');
     const meta=[basisName(version,preferences.language),version.dueDate && dateLabel(version.dueDate,true),version.notes];
     body.append(element('div',{class:'history-item'},[
       element('div',{class:'history-top'},[element('strong',{text:`${t('version')} ${version.version}${index===0?` · ${t('latest')}`:''}`}),element('span',{text:dateLabel(version.confirmedAt||order.createdAt,true)})]),
-      element('p',{class:'history-values',text:FIELDS.map(f=>`${fieldLabel(f)} ${displayNumber(version.measurements?.[f.key])}″`).join(' · ')}),
+      element('p',{class:'history-values',text:fieldsFor(order).map(f=>`${fieldLabel(f)} ${displayNumber(version.measurements?.[f.key])}″`).join(' · ')}),
       element('p',{class:'history-change',text:changes}),
       element('p',{class:'history-context',text:meta.filter(Boolean).join(' · ')})
     ]));
@@ -1043,8 +1192,8 @@ function openOrderDialog(id) {
 function printSlip(order) {
   if (!currentSlip(order)) return;
   const target=$('print-slip');
-  const rows=FIELDS.map(field=>`<tr><td>${escapeHtml(fieldLabel(field))}</td><td>${escapeHtml(displayNumber(order.measurements[field.key]))}″</td></tr>`).join('');
-  target.innerHTML=`<h1>naap.</h1><p class="print-meta">${escapeHtml(t('brandCaption'))} · ${escapeHtml(order.id)} · ${escapeHtml(t('version'))} ${order.version}</p><h2>${escapeHtml(order.customer)}</h2><p>${preferences.language==='hi'?'कुर्ता':'Kurta'}${order.dueDate?` · ${escapeHtml(t('due'))} ${escapeHtml(dateLabel(order.dueDate,true))}`:''}</p>${practiceBook||order.demo?`<p><strong>${escapeHtml(t('practiceNotice'))}</strong></p>`:''}<table><thead><tr><th>${escapeHtml(t('measurement'))}</th><th>${escapeHtml(t('inches'))}</th></tr></thead><tbody>${rows}</tbody></table>${order.notes?`<p>${escapeHtml(order.notes)}</p>`:''}<footer>${escapeHtml(t('previousKept'))}<br>${escapeHtml(dateLabel(order.updatedAt,true))} · ${escapeHtml(t('unitNote'))}</footer>`;
+  const rows=fieldsFor(order).map(field=>`<tr><td>${escapeHtml(fieldLabel(field))}</td><td>${escapeHtml(displayNumber(order.measurements[field.key]))}″</td></tr>`).join('');
+  target.innerHTML=`<h1>naap.</h1><p class="print-meta">${escapeHtml(t('brandCaption'))} · ${escapeHtml(order.id)} · ${escapeHtml(t('version'))} ${order.version}</p><h2>${escapeHtml(order.customer)}</h2><p>${titleFor(order)}${order.dueDate?` · ${escapeHtml(t('due'))} ${escapeHtml(dateLabel(order.dueDate,true))}`:''}</p>${practiceBook||order.demo?`<p><strong>${escapeHtml(t('practiceNotice'))}</strong></p>`:''}<table><thead><tr><th>${escapeHtml(t('measurement'))}</th><th>${escapeHtml(t('inches'))}</th></tr></thead><tbody>${rows}</tbody></table>${order.notes?`<p>${escapeHtml(order.notes)}</p>`:''}<footer>${escapeHtml(t('previousKept'))}<br>${escapeHtml(dateLabel(order.updatedAt,true))} · ${escapeHtml(t('unitNote'))}</footer>`;
   target.querySelector('h2').after(element('p',{text:basisName(order,preferences.language)}));
   closeDialog();
   window.print();
@@ -1104,7 +1253,7 @@ if (practiceRoute && !savedRaw && !storageProblem) {
   }
   seedPractice();
 }
-if(!state.draft&&currentOrder())guide=4;
+if(!state.draft&&currentOrder())guide=fieldsFor(currentOrder()).indexOf(primaryField(currentOrder()));
 makeMeasurementRows();
 showView('sheet',false);
 translateInterface();
@@ -1165,6 +1314,7 @@ $('customer-form').addEventListener('submit',event=>{
   if(inputName())$('value-length').focus({preventScroll:true});
 });
 $('new-fitting-button').addEventListener('click',requestNewFitting);
+$('pick-garment').addEventListener('click',openGarments);
 $('undo-button').addEventListener('click',()=>runCommand('undo','controls'));
 $('review-button').addEventListener('click',()=>runCommand('read back','controls',{speak:true}));
 $('confirm-button').addEventListener('click',()=>runCommand('confirm','controls',{speak:!state.pendingConfirmation}));
@@ -1293,13 +1443,13 @@ function renderFitting(item, draft, order) {
     for (const id of state.pendingChoice.orderIds) {
       const job=state.orders.find(entry=>entry.id===id);
       if(!job) continue;
-      const values=[id,job.customer, dateLabel(job.dueDate), fieldLabel(FIELDS[4])+' '+displayNumber(job.measurements.sleeve)+'″'];
+      const values=[id,job.customer, dateLabel(job.dueDate), summarySize(job)];
       box.append(element('button',{type:'button',class:'button button-outline',text:values.join(' · '),onclick:()=>runCommand(id,'controls')}));
     }
   }
   $('start-sample').hidden=practiceBook;
   $('start-sample').textContent=t('sampleStart');
-  $('tape-check').textContent=words('Check garment','कुर्ता जाँचें');
+  $('tape-check').textContent=words('Check garment','पोशाक जाँचें');
   $('try-check').hidden=practiceBook;
   for (const id of ['try-check','practice-check']) {
     $(id).href='./?check=demo&lang='+preferences.language;
@@ -1319,7 +1469,7 @@ function renderCoach() {
   const pick=(en,hi)=>preferences.speechLanguage==='hi-IN'?hi:en;
   if (state.pendingCheck) return prompt(pick('Keep previous','पहले जैसा रखो'),words('Or say the final measurement in inches.','या पूरा नाप इंच में बोलें।'));
   if (state.pendingChoice) return prompt(pick('First one','पहला वाला'),words('Example only. Check the slip number and choose the correct one.','यह एक उदाहरण है। पर्ची का सही नंबर जाँचकर चुनें।'));
-  if (state.pendingAdjustment) return prompt(pick('Sleeve','आस्तीन'),words('Name the measurement to adjust.','बदलने वाले नाप का नाम बोलें।'));
+  if (state.pendingAdjustment) return prompt(pick(primaryField(item).label,primaryField(item).hi),words('Name the measurement to adjust.','बदलने वाले नाप का नाम बोलें।'));
   if (state.pendingField) {
     const f=FIELDS.find(field=>field.key===state.pendingField);
     if (f) return prompt(pick(f.label+' 22',f.hi+' 22'),words('Give the final value in inches.','पूरा नाप इंच में बोलें।'));
@@ -1330,11 +1480,11 @@ function renderCoach() {
     return prompt(pick('New kurta for Meera','मीरा का नया कुर्ता'),words('Start with a name, then speak the measurements.','पहले नाम बोलें, फिर नाप।'));
   }
   if (!d && trial && !trial.result) return prompt(pick('Repeat order one','रवि के पिछले नाप से नया कुर्ता'),t('taskOnly'));
-  if (!d) return prompt(pick('Repeat this order', 'इसी नाप से नया कुर्ता'),
+  if (!d) return prompt(pick('Repeat this order', 'इसी नाप से नया ऑर्डर'),
     words('Keep this slip and reuse its measurements.','यह पर्ची रखकर नाप फिर इस्तेमाल करें।'));
   if (state.pendingConfirmation) return prompt(pick('Confirm','पक्का'),t('reviewHint'));
   if (trial && !trial.result) {
-    const f=FIELDS.find(field=>field.key===trial.field);
+    const f=KURTA_FIELDS.find(field=>field.key===trial.field);
     const target=trial.original.measurements[f.key]+trial.delta;
     if (d.orderId || d.copiedFrom?.orderId!=='N001') return prompt(pick('Discard draft','ड्राफ्ट हटाओ'),
       words('The task needs a separate kurta from N001. Check this draft before discarding it.','अभ्यास के लिए N001 से नया कुर्ता चाहिए। हटाने से पहले ड्राफ्ट जाँचें।'));
@@ -1344,18 +1494,18 @@ function renderCoach() {
       const initial=trial.original.measurements[f.key]===d.measurements[f.key];
       return prompt(pick(f.label,f.hi)+' '+(initial?amount+pick(' inch ',' इंच ')+direction:target),t('taskOnly'));
     }
-    const other=FIELDS.find(field=>field.key!==trial.field && d.measurements[field.key]!==trial.original.measurements[field.key]);
+    const other=KURTA_FIELDS.find(field=>field.key!==trial.field && d.measurements[field.key]!==trial.original.measurements[field.key]);
     if (other) return prompt(pick(other.label,other.hi)+' '+trial.original.measurements[other.key],t('taskOnly'));
     return prompt(pick('Read back','नाप सुनाओ'),t('taskOnly'));
   }
   if (!item.customer) return prompt(pick('Customer Meera','ग्राहक मीरा'),t('startWithName'));
   if (missingFields().length) {
-    const values={length:40,chest:38,waist:36,shoulder:17,sleeve:22.5};
+    const values=exampleSizes(item);
     const example=missingFields().map(f=>pick(f.label,f.hi)+' '+values[f.key]).join(', ');
     return prompt(example,words('Example numbers only. Say your own measurements.','ये उदाहरण हैं। अपने नाप बोलें।'));
   }
   if ((d.orderId || d.copiedFrom) && !differences(d,referenceFit(d,state.orders)).length)
-    return prompt(pick('Sleeve half an inch shorter, actually just a quarter','आस्तीन आधा इंच कम, नहीं सिर्फ एक चौथाई इंच कम'),
+    return prompt(pick(primaryField(item).label+' half an inch shorter',primaryField(item).hi+' आधा इंच कम'),
       words('Or say “read back” to check the current fit.','या “नाप सुनाओ” बोलकर जाँचें।'));
   return prompt(pick('Read back','नाप सुनाओ'),words('Check the values and confirm in a separate turn.','नाप जाँचें और फिर अलग से पुष्टि करें।'));
 }
@@ -1363,6 +1513,8 @@ function renderCoach() {
 function showGuide() {
   const hi=preferences.speechLanguage==='hi-IN';
   const rows=[
+    ['New sari for Ravi','रवि के लिए नई साड़ी'],
+    ['New pants for Asha, waist 32, hip 38','आशा के लिए पैंट, कमर 32, हिप 38'],
     ['New kurta for Meera','मीरा का नया कुर्ता'],
     ['Length 40, chest 38, waist 36','लंबाई 40, सीना 38, कमर 36'],
     ['Shoulder 17, sleeve 22.5','कंधा 17, आस्तीन साढ़े बाईस'],
@@ -1455,7 +1607,7 @@ function setupTrial(){
   if (state.draft) {showToast(t('needsDraftEnd'));return;}
   const original=state.orders.find(o=>o.id==='N001');
   if(!original) {showToast(t('resetPractice'));return;}
-  const field=element('select',{id:'task-field'},FIELDS.map(f=>element('option',{value:f.key,text:fieldLabel(f)})));
+  const field=element('select',{id:'task-field'},KURTA_FIELDS.map(f=>element('option',{value:f.key,text:fieldLabel(f)})));
   field.value='sleeve';
   const delta=element('select',{id:'task-delta'},[-.25,-.5,.25,.5].map(d=>element('option',{
     value:d,text:(d<0?'−':'+')+displayNumber(Math.abs(d))+'″'
@@ -1488,7 +1640,7 @@ function renderTrial(){
   const panel=$('trial-panel');
   panel.hidden=!trial;
   if(!trial) return;
-  const field=FIELDS.find(f=>f.key===trial.field);
+  const field=KURTA_FIELDS.find(f=>f.key===trial.field);
   const base=trial.original.measurements[trial.field],result=trial.result;
   const goal=t('newOrder')+' · N001 v'+trial.original.version+' · '+fieldLabel(field)+' '+displayNumber(base)+'″ → '+displayNumber(base+trial.delta)+'″';
   const label=result?t(result.matched?'resultDone':'resultMiss')+' · '+result.order+' · '+result.seconds+' s':t('tryTask');

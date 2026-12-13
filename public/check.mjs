@@ -1,12 +1,17 @@
 // A tape reading is an observation, never an instruction to change the book.
 // Store and compare integer quarter-inches on the wire. The URL hash carries
 // the snapshot locally. Checksums catch copying errors, not deliberate edits.
-import { FIELDS, isExplicitConfirmation, measurementKey, parseInspection, processCommand, seedDemoState } from './core.mjs';
+import { ALL_FIELDS, fieldsFor, validGarment, maxInches } from './garments.mjs';
+import { isExplicitConfirmation, measurementKey, parseInspection, processCommand, seedDemoState } from './core.mjs';
 import { referenceFit, displayNumber } from './slip.mjs';
-export const keys=FIELDS.map(f=>f.key);
+// Keep the v1 kurta layout fixed. Non-kurta tickets include a fingerprint
+// of the field sequence so a future template edit cannot relabel a value.
+export const keys=['length','chest','waist','shoulder','sleeve'];
+const keysFor=garment=>!garment||garment==='kurta'?keys:fieldsFor(garment).map(f=>f.key);
+const layout=names=>signature(names.join('|'));
 const validId=id=>typeof id==='string' && /^N(?:\d{3}|[1-9]\d{3,8})$/.test(id) && id!=='N000';
 const validVersion=n=>Number.isInteger(n)&&n>=1&&n<=99999999;
-const validQ=q=>Number.isInteger(q)&&q>=4&&q<=400;
+const validQ=(q,garment,key)=>Number.isInteger(q)&&q>=4&&q<=4*maxInches(garment||'kurta',key);
 function insist(condition,message='invalid'){if(!condition)throw Error(message);}
 function signature(data) {
   let h=2166136261;
@@ -25,39 +30,50 @@ function unpack(s){
   insist(Array.isArray(a) && pack(a)===s);
   return a;
 }
-function snapshot(x,old=false) {
-  insist(Array.isArray(x)&&x.length===7&&validId(x[0])&&validVersion(x[1]));
-  insist(x.slice(2).every(q=>validQ(q)||(old&&q===0)));
+function snapshot(x,garment,names,old=false) {
+  insist(Array.isArray(x)&&x.length===2+names.length&&validId(x[0])&&validVersion(x[1]));
+  insist(x.slice(2).every((q,i)=>validQ(q,garment,names[i])||(old&&q===0)));
   return {id:x[0],version:x[1],values:x.slice(2)};
 }
 export function readCheck(token) {
   const a=unpack(token);
-  insist(a.length===4 && a[0]===1 && [0,1].includes(a[1]));
-  const target=snapshot(a[2]), source=a[3]===null?null:snapshot(a[3],true);
+  const legacy=a[0]===1;
+  const garment=legacy?'kurta':a[4];
+  insist([0,1].includes(a[1]) && (legacy ? a.length===4 :
+    a.length===6 && a[0]===2 && garment!=='kurta' && validGarment(garment)));
+  const names=keysFor(garment);
+  insist(legacy || a[5]===layout(names));
+  const target=snapshot(a[2],garment,names), source=a[3]===null?null:snapshot(a[3],garment,names,true);
   if(source){
     insist(source.id===target.id ? source.version===target.version-1 : target.version===1);
     insist(source.values.some(Boolean)&&source.values.every((q,i)=>q!==target.values[i]));
   }
-  const fields=keys.map((key,i)=>({key,i,priority:source?.values[i]?0:1}));
+  const fields=names.map((key,i)=>({key,i,priority:source?.values[i]?0:1}));
   fields.sort((a,b)=>a.priority-b.priority);
-  return {target,source,practice:Boolean(a[1]),fields:fields.map(f=>f.key),stamp:signature(token),token};
+  return {garment,target,source,practice:Boolean(a[1]),fields:fields.map(f=>f.key),stamp:signature(token),token};
 }
 export function makeCheck(order,orders,practice=false) {
   insist(order?.basis==='finished','basis');
-  insist(order.garment==='kurta' && order.versions?.at(-1)?.version===order.version,'unsaved');
+  const garment=order.garment;
+  const last=order.versions?.at(-1);
+  insist(validGarment(garment) && last && last.version===order.version && last.garment===garment,'unsaved');
+  const names=keysFor(garment);
   const current=orders.find(o=>o.id===order.id);
-  insist(current?.version===order.version && current.basis==='finished' &&
-    keys.every(k=>current.measurements[k]===order.measurements[k] &&
-      current.versions.at(-1).measurements[k]===order.measurements[k]) && current.versions.at(-1).basis==='finished','stale');
+  const latest=current?.versions?.at(-1);
+  insist(current?.version===order.version && current.basis==='finished' && current.garment===garment &&
+    latest?.version===order.version && latest.garment===garment && latest.basis==='finished' &&
+    names.every(k=>Number.isFinite(current.measurements[k]) && current.measurements[k]===order.measurements[k] &&
+      latest.measurements[k]===order.measurements[k]),'stale');
   const ref=referenceFit(current,orders);
   const orig=ref&&orders.find(o=>o.id===ref.orderId)?.versions.find(v=>v.version===ref.version);
   let old=null;
   // A body figure is never a comparison for a finished measurement.
-  if(orig?.basis==='finished' && keys.every(k=>ref.measurements[k]===orig.measurements[k])) {
-    const delta=keys.map(k=>orig.measurements[k]===current.measurements[k]?0:orig.measurements[k]*4);
+  if(orig?.basis==='finished' && orig.garment===garment && names.every(k=>ref.measurements[k]===orig.measurements[k])) {
+    const delta=names.map(k=>orig.measurements[k]===current.measurements[k]?0:orig.measurements[k]*4);
     if(delta.some(Boolean)) old=[ref.orderId,ref.version,...delta];
   }
-  return readCheck(pack([1,Number(Boolean(practice||order.demo)),[order.id,order.version,...keys.map(k=>current.measurements[k]*4)],old]));
+  const payload=[Number(Boolean(practice||order.demo)),[order.id,order.version,...names.map(k=>current.measurements[k]*4)],old];
+  return readCheck(pack(garment==='kurta'?[1,...payload]:[2,...payload,garment,layout(names)]));
 }
 export function seedPracticeBook(now) {
   const s=seedDemoState(now);
@@ -73,8 +89,8 @@ export function exampleCheck(){
   return makeCheck(s.orders[2],s.orders,true);
 }
 export function compare(check,key,q) {
-  const i=keys.indexOf(key);
-  insist(i>=0&&validQ(q));
+  const i=keysFor(check.garment).indexOf(key);
+  insist(i>=0&&validQ(q,check.garment,key));
   const goal=check.target.values[i],difference=q-goal;
   const old=check.source?.values[i]||0;
   return {key,q,goal,difference,old,echo:!!old&&old===q,match:difference===0};
@@ -85,7 +101,7 @@ export function startCheck(check){
 export function latest(s,key){return s.seen.findLast(r=>r.key===key);}
 export function summary(s){
   const observations=s.check.fields.map(k=>latest(s,k)).filter(Boolean);
-  const missing=5-observations.length, differences=observations.filter(r=>!r.match).length;
+  const missing=s.check.fields.length-observations.length, differences=observations.filter(r=>!r.match).length;
   return {observations,missing,differences,all:missing===0&&differences===0&&!s.pending};
 }
 export function checkTurn(s,text,mode='text') {
@@ -101,22 +117,24 @@ export function checkTurn(s,text,mode='text') {
   }
   if (/^(measure again|try again|again|redo|cancel|दोबारा|फिर से|फिर नापो|दोबारा नापो|dobara)$/.test(cmd))return fail('again');
   const target=cmd.replace(/^(?:measure|check|जाँचें|जांचें)\s+/u,'');
-  const chosen=measurementKey(target);
+  const chosen=(mode==='button'&&s.check.fields.includes(text))?text:measurementKey(target,s.check.garment);
+  if(chosen && !s.check.fields.includes(chosen))return fail('invalid');
   const next=/^(next|next one|next measurement|नेक्स्ट|अगला|आगे|अगला नाप|अगला माप|agla)$/.test(cmd);
   if (next||chosen) {
     if(s.pending) return {...p,event:'pending'};
     const key=next?s.check.fields.find(k=>!latest(s,k)&&k!==s.key)||s.check.fields.find(k=>!latest(s,k)):chosen;
     return key?{...p,key,event:'start'}:{...p,event:'end'};
   }
-  const {value}=parseInspection(raw,s.key);
-  if(!validQ(value*4))return fail('invalid');
+  const {value}=parseInspection(raw,s.key,s.check.garment);
+  if(!validQ(value*4,s.check.garment,s.key))return fail('invalid');
   return {...p,pending:{q:value*4,mode},event:'review'};
 }
 export function codeFor(s) {
   insist(s.seen.length&&!s.pending);
   const c=s.check;
-  const vals=keys.map(k=>latest(s,k)?.q||0);
-  const first=keys.map((k,i)=>{const q=s.seen.find(r=>r.key===k)?.q;return q&&q!==vals[i]?q:0;});
+  const names=keysFor(c.garment);
+  const vals=names.map(k=>latest(s,k)?.q||0);
+  const first=names.map((k,i)=>{const q=s.seen.find(r=>r.key===k)?.q;return q&&q!==vals[i]?q:0;});
   return 'NP1-'+pack([c.target.id,c.target.version,c.stamp,vals,first]);
 }
 export function verifyReturn(check,text) {
@@ -128,14 +146,15 @@ export function verifyReturn(check,text) {
   insist(a[1]===check.target.version,'stale');
   insist(a[2]===check.stamp,'different');
   const [vals,first]=a.slice(3);
-  for(const v of [vals,first])insist(Array.isArray(v)&&v.length===5&&v.every(q=>q===0||validQ(q)));
+  const names=keysFor(check.garment);
+  for(const v of [vals,first])insist(Array.isArray(v)&&v.length===names.length&&v.every((q,i)=>q===0||validQ(q,check.garment,names[i])));
   insist(vals.some(Boolean)&&first.every((q,i)=>!q||vals[i]&&q!==vals[i]));
-  const seen=[first,vals].flatMap(list=>list.flatMap((q,i)=>q?[compare(check,keys[i],q)]:[]));
+  const seen=[first,vals].flatMap(list=>list.flatMap((q,i)=>q?[compare(check,names[i],q)]:[]));
   return {...startCheck(check),seen,event:'returned'};
 }
 export const inches=q=>displayNumber(q/4)+'″';
-export function observationText(r,hi=false) {
-  const f=FIELDS.find(field=>field.key===r.key);
+export function observationText(r,hi=false,garment) {
+  const f=(garment?fieldsFor(garment):ALL_FIELDS).find(field=>field.key===r.key);
   const delta=r.difference;
   const diff=delta?(delta>0?'+':'−')+inches(Math.abs(delta)):(hi?'बराबर':'exact');
   return (hi?f.hi:f.label)+'   '+inches(r.q)+'  /  '+inches(r.goal)+'   ·   '+diff;

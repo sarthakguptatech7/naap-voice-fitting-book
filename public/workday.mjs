@@ -1,4 +1,5 @@
-import { FIELDS, processCommand, parseInspection } from './core.mjs';
+import { fieldsFor, garmentKey, garmentMentions, maxInches } from './garments.mjs';
+import { processCommand, parseInspection, parseNumber, normalize, measurementMentions } from './core.mjs';
 
 // Calendar days are stored without a time. Resolve the shop's day once, then
 // use UTC for arithmetic so that a daylight saving change never shifts a date.
@@ -44,7 +45,11 @@ function searchFor(query) {
   const term = compact(query ?? '');
   if (!term) return () => true;
   const digits = term.match(/^(?:order|job|slip|ऑर्डर|आर्डर|पर्ची|काम)?(?:number|no\.?|नंबर|नम्बर)?#?(?:n|एन)?(\d+)$/u)?.[1];
-  if (!digits) return order => compact(order.customer).includes(term) || order.id.toLowerCase().includes(term);
+  if (!digits) {
+    const garment = garmentKey(query.trim());
+    return order => compact(order.customer).includes(term) || order.id.toLowerCase().includes(term) ||
+      (!!garment && order.garment === garment);
+  }
   // Bare digits can appear anywhere. With a label, match the beginning of the
   // slip number or the whole number with leading zeroes omitted.
   if (term === digits) return order => order.id.includes(digits);
@@ -87,24 +92,62 @@ export function nextReading(state) {
   const d = state.draft;
   if (!d?.customer || d.orderId || d.copiedFrom || state.pendingChoice ||
       state.pendingAdjustment || state.pendingCheck || state.pendingConfirmation) return null;
-  return FIELDS.find(f => (!state.pendingField || state.pendingField === f.key) &&
+  return fieldsFor(d).find(f => (!state.pendingField || state.pendingField === f.key) &&
     !Number.isFinite(d.measurements[f.key])) || null;
 }
 
 export function promptedInput(state, text, asked) {
   if (!asked || nextReading(state)?.key !== asked || state.pendingField ||
-      /[?？]/u.test(text) || !Number.isFinite(parseInspection(text, asked).value)) return state;
+      /[?？]/u.test(text) || !Number.isFinite(parseInspection(text, asked, state.draft).value)) return state;
   return {...state, pendingField:asked};
 }
 
-// A fresh blank form should accept "new kurta for…" even after New order was
+// A fresh blank form should accept a named fitting even after New order was
 // tapped. Never replace a note, due date, measurement or customer in progress.
 export function hasDraftDetails(d) {
   return !!(d && (d.orderId || d.copiedFrom || d.customer || d.dueDate || d.notes ||
     (d.basis && d.basis !== 'unspecified') || Object.values(d.measurements).some(Number.isFinite)));
 }
 
+// Cloth is often sold in metres or yards. Convert only an absolute fabric
+// length on a drape. Keep the original transcript and show any rounding.
+function fabricCommand(state, text, asked) {
+  if(typeof text!=='string'||text.length>700||state.pendingChoice||state.pendingCheck||
+      state.pendingAdjustment||/^(?:note|notes|नोट)\s/iu.test(text.trim()))return;
+  const raw=normalize(text);
+  const units=[...raw.matchAll(/(?<![\p{L}\p{M}])(?:metres?|meters?|mtrs?|m|yards?|yds?|मीटर|गज|गज़)(?![\p{L}\p{M}])/gu)];
+  if(units.length!==1)return;
+  const garment=garmentMentions(raw)[0]?.key??state.draft?.garment;
+  if(maxInches(garment,'length')!==400)return;
+  const unit=units[0], tags=measurementMentions(raw,garment), prev=tags.filter(t=>t.end<=unit.index).at(-1);
+  if(prev?prev.key!=='length':(asked!=='length'||nextReading(state)?.key!=='length'))return;
+  const start=prev?.end??0;
+  const amount=parseNumber(raw.slice(start,unit.index).trim().replace(/^(?:is|है|hai|:)\s*/u,''));
+  if(!(amount>0))return;
+  const yards=/^(?:y|ग)/u.test(unit[0]), exact=amount*(yards?36:100/2.54);
+  const inches=Math.round(exact*4)/4;
+  if(inches<1 || inches>400)return;
+  const after=raw.slice(unit.index+unit[0].length);
+  if(after&&!/^[\s,;.!]/u.test(after))return;
+  return {amount,yards,inches,rounded:Math.abs(inches-exact)>1e-7,
+    canonical:raw.slice(0,start)+' '+inches+after};
+}
+
 export function deskCommand(state, text, asked, context) {
+  if(context.source!=='controls'){
+    const conversion=fabricCommand(state,text,asked);
+    if(conversion) {
+      const {canonical,...detail}=conversion;
+      const result=enterCommand(state,canonical,asked,context);
+      result.lastTranscript=text;
+      if(result.lastIntent==='draft' && result.draft?.measurements?.length===detail.inches &&
+        maxInches(result.draft,'length')===400)result.fabricConversion=detail;
+      return result;
+    }
+  }
+  return enterCommand(state,text,asked,context);
+}
+function enterCommand(state,text,asked,context) {
   const input = context.source === 'controls' ? state : promptedInput(state, text, asked);
   const result = processCommand(input, text, context);
   if (context.source === 'controls' || !result.needsClarification?.length ||
@@ -112,7 +155,7 @@ export function deskCommand(state, text, asked, context) {
       state.selectedOrderId || hasDraftDetails(state.draft)) return result;
   if (state.draft) {
     const start = processCommand({...state, draft:null}, text, context);
-    if (['open', 'repeat', 'edit', 'draft'].includes(start.lastIntent)) return start;
+    if (['open', 'repeat', 'edit'].includes(start.lastIntent)) return start;
   } else {
     const blank = processCommand(state, 'new kurta', {...context,source:'controls'});
     const entered = processCommand(blank, text, context);

@@ -205,7 +205,7 @@ h2{font-size:27px}h3{font-size:23px}
 #drawing{width:min(85%,207px);padding:4px 0}
 .kurta-diagram{display:block;width:100%;height:auto}
 #caption{color:#824324;font-size:14px;font-weight:650;background:#fffdf5;padding:3px 13px;border:1px solid #ebdac9;border-radius:5px}
-.measurements{display:grid;grid-template-rows:repeat(5,1fr);gap:3px}
+.measurements{display:grid;grid-auto-rows:minmax(55px,auto);align-content:center;gap:3px}
 .measurement-row{display:grid;align-items:center;min-height:55px;grid-template-columns:minmax(97px,1fr) minmax(50px,auto) 48px minmax(84px,108px) 48px;gap:7px;padding:3px 7px;border-radius:8px;border:1px solid transparent}
 .measurement-row:not(.guided)+.measurement-row:not(.guided){box-shadow:0 -1px var(--line)}
 .measurement-row.guided{border-color:#e9d0ae;background:#fff4e4}
@@ -390,3 +390,69 @@ footer button{flex:none}
 #rename{color:#275d49;text-decoration:underline;text-underline-offset:3px}
 #opening{padding:32px;text-align:center;color:var(--dim)}
 #dialog-content>input{width:100%;font-size:16px}
+
+/* Garment selection is available throughout a new fitting. */
+#garment-control{flex:0 1 38%;min-width:0;max-width:285px}
+#garment-title{display:block;color:#456055;font-size:14px;font-weight:600;margin-bottom:5px}
+#pick-garment{display:flex;align-items:center;gap:10px;background:#f3f7f1;color:var(--green);border:1px solid #aec5b8;border-radius:8px;width:100%;padding:3px 11px;min-height:46px;text-align:left}
+#pick-garment:hover,.garment-grid button:hover{background:#e7f2e9;border-color:#59917d}
+#pick-garment>svg{margin-left:auto;flex:none}
+#garment-art{flex:0 0 33px}
+#garment-name{font:600 1.28rem/1.12 var(--serif);letter-spacing:-.02em;overflow-wrap:anywhere}
+.sheet-title:has(.visually-hidden.customer-title){align-items:flex-end}
+#customer-form label{font-size:14px}
+#fitting-meta{flex-wrap:wrap;align-items:center}
+#details-dialog:has(.garment-picker){width:min(665px,96vw);padding:18px 22px;overflow:hidden}
+.garment-picker{margin-top:13px}
+#garment-search{width:100%;font-size:16px;padding-left:39px;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' stroke='%23416153' fill='none' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='m15 15 6 6'/%3E%3C/svg%3E") no-repeat 11px center}
+.garment-groups{max-height:min(58dvh, calc(90dvh - 190px));overflow-y:auto;overscroll-behavior:contain;margin:4px -5px 0;padding:0 5px 6px;scrollbar-width:thin}
+.garment-groups h3{font:650 14px/1.35 var(--sans,system-ui);letter-spacing:0;color:#506959;margin:16px 0 7px}
+.garment-groups p{padding:20px 0}
+.garment-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.garment-grid button{border:1px solid var(--line);border-radius:9px;background:var(--sheet);display:flex;align-items:center;gap:9px;text-align:left;min-height:72px;padding:7px}
+.garment-grid b,.garment-grid small{display:block;overflow-wrap:anywhere}
+.garment-grid b{font-size:16px;line-height:1.2}
+.garment-grid small{font-size:14px;font-weight:400;margin-top:4px;color:var(--dim)}
+.garment-grid button[aria-pressed=true]{background:#e9f2ec;border-color:#256452;box-shadow:inset 0 0 0 1px #256452}
+.garment-thumb{flex:0 0 47px;pointer-events:none}
+#basis{appearance:none;padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20'%3E%3Cpath d='m5 8 5 5 5-5' stroke='%23244938' stroke-width='2' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
+.guide-label{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:2px 9px 9px 13px}
+#guide-garment{display:none}
+#guide-tip{color:#445e52;font-size:14px;line-height:1.3}
+.measurements,.measure-name,.measure-name>span{min-width:0}
+.measure-name b,.measure-name small{overflow-wrap:anywhere}
+.pattern{min-height:0}
+.measure-body:has(.measurement-row:nth-child(-n+4):last-child) #drawing{max-width:155px}
+@media(max-width:640px){
+  #garment-control{flex:1 1 38%;min-width:130px;max-width:49%}
+  .sheet-title:has(.visually-hidden.customer-title) #garment-control{max-width:none}
+  .sheet-title:has(.visually-hidden.customer-title) #customer-form{flex:1 1 56%;min-width:160px}
+  #pick-garment{padding:3px 6px;gap:5px;min-height:44px}
+  #garment-art{flex-basis:25px}
+  #garment-name{font:600 16px/1.2 var(--sans,system-ui)}
+  #customer-submit{padding:0 9px}
+  .pattern{display:flex;flex-direction:row;align-items:center;margin-bottom:9px;padding:3px 10px;gap:9px}
+  #drawing{width:92px;flex:none}
+  .guide-label{align-items:flex-start;text-align:left;padding:4px}
+  #guide-garment{display:block}
+  #caption{padding-inline:8px}
+  #fit-type{margin-left:auto}
+  #basis{max-width:150px;padding-right:24px;background-position:right 4px center}
+  .measurements{grid-auto-rows:minmax(52px,auto)}
+  #details-dialog:has(.garment-picker){padding:12px}
+  .garment-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .garment-grid button{padding:5px;gap:6px;min-height:64px}
+  .garment-thumb{flex-basis:36px}
+  .garment-grid b{font-size:15px}
+  .garment-grid small{font-size:13px}
+  .measure-head{row-gap:8px}
+}
+@media(max-width:420px){
+  .measure-name .small-garment{display:none}
+  #basis{max-width:146px}
+  #fit-type{margin-left:0}
+  #fit-type label{display:block}
+  #measure-count{margin-left:auto}
+  .measure-head #fit-type{width:100%;justify-content:space-between}
+  .measure-head #basis{max-width:65%}
+}

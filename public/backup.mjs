@@ -1,9 +1,10 @@
-import { FIELDS, createInitialState } from './core.mjs';
+import { fieldsFor, validGarment, maxInches } from './garments.mjs';
+import { createInitialState } from './core.mjs';
 
 // Older exports pretty-printed the entire undo history, including order snapshots.
 // Check the file size before reading it as well as here, before parsing.
 export const MAX_BACKUP_BYTES = 24 * 1024 * 1024;
-const FIELD_KEYS = new Set(FIELDS.map(field => field.key));
+
 const BASE_KEYS = ['customer', 'garment', 'dueDate', 'measurements', 'notes', 'basis', 'copiedFrom'];
 const ORDER_KEYS = new Set([...BASE_KEYS, 'id', 'status', 'version', 'versions', 'demo', 'createdAt', 'updatedAt']);
 const VERSION_KEYS = new Set([...BASE_KEYS, 'version', 'confirmedAt', 'source']);
@@ -52,20 +53,21 @@ function orderId(id) {
   return id;
 }
 
-function measurements(raw, partial = false) {
+function measurements(raw, garment, partial = false) {
+  const FIELD_KEYS = new Set(fieldsFor(garment).map(f=>f.key));
   object(raw, FIELD_KEYS);
   const values = {};
   for (const key of FIELD_KEYS) {
     if (partial && !Object.hasOwn(raw, key)) continue;
     const number = raw[key];
-    check(Number.isFinite(number) && number >= 1 && number <= 100 && Number.isInteger(number * 4), 'Invalid measurement.');
+    check(Number.isFinite(number) && number >= 1 && number <= maxInches(garment,key) && Number.isInteger(number * 4), 'Invalid measurement.');
     values[key] = number;
   }
   return values;
 }
 
 function sameMeasurements(a, b) {
-  return FIELDS.every(({ key }) => a[key] === b[key]);
+  return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key=>a[key]===b[key]);
 }
 
 function sameOrigin(a, b) {
@@ -77,8 +79,8 @@ function fitting(raw, draft = false) {
   const { customer, garment, notes, basis, copiedFrom } = raw;
   check(typeof customer === 'string' && customer.length <= 60
     && ((draft && customer === '') || /^[\p{L}\p{M}][\p{L}\p{M} .’'-]*$/u.test(customer)), 'Invalid customer name.');
-  check(garment === 'kurta' && typeof notes === 'string' && notes.length <= 300 && !UNSAFE_NOTE.test(notes), 'Invalid garment or notes.');
-  const record = { customer, garment, notes, dueDate: dueDate(raw.dueDate), measurements: measurements(raw.measurements, draft) };
+  check(validGarment(garment) && typeof notes === 'string' && notes.length <= 300 && !UNSAFE_NOTE.test(notes), 'Invalid garment or notes.');
+  const record = { customer, garment, notes, dueDate: dueDate(raw.dueDate), measurements: measurements(raw.measurements, garment, draft) };
   if (basis !== undefined) {
     check(['body', 'finished', 'unspecified'].includes(basis), 'Invalid measurement convention.');
     record.basis = basis;
@@ -89,7 +91,7 @@ function fitting(raw, draft = false) {
     record.copiedFrom = {
       orderId: orderId(copiedFrom.orderId),
       version: copiedFrom.version,
-      measurements: measurements(copiedFrom.measurements),
+      measurements: measurements(copiedFrom.measurements, garment),
     };
   }
   return record;
@@ -106,7 +108,7 @@ function readOrder(raw) {
     check(version.version === index + 1, 'Out-of-sequence version.');
     check(typeof version.source === 'string' && /^[a-zA-Z0-9_. -]{1,40}$/u.test(version.source), 'Invalid input source.');
     const snapshot = fitting(version);
-    check(sameOrigin(snapshot.copiedFrom, record.copiedFrom), 'Conflicting source records.');
+    check(snapshot.garment===record.garment && sameOrigin(snapshot.copiedFrom, record.copiedFrom), 'Conflicting source records.');
     return { ...snapshot, version: version.version, confirmedAt: timestamp(version.confirmedAt), source: version.source };
   });
   const latest = versions.at(-1);
@@ -126,7 +128,7 @@ function checkOrigin(record, orders) {
   if (!ref) return;
   const source = orders.get(ref.orderId)?.versions[ref.version - 1];
   const target = record.id ?? record.orderId;
-  check(source && (!target || Number(ref.orderId.slice(1)) < Number(target.slice(1)))
+  check(source && record.garment===source.garment && (!target || Number(ref.orderId.slice(1)) < Number(target.slice(1)))
     && sameMeasurements(source.measurements, ref.measurements), 'Missing or inconsistent source fitting.');
 }
 
@@ -155,7 +157,7 @@ export function validateBookState(raw) {
     const record = fitting(draft, true);
     check(draft.orderId === null || typeof draft.orderId === 'string', 'Invalid draft order.');
     const original = draft.orderId === null ? null : orders.get(orderId(draft.orderId));
-    check(draft.orderId === state.selectedOrderId && (original ? draft.baseVersion === original.version
+    check(draft.orderId === state.selectedOrderId && (original ? record.garment===original.garment && draft.baseVersion === original.version
       && sameOrigin(record.copiedFrom, original.copiedFrom) : draft.baseVersion === 0), 'Draft does not match its original order.');
     state.draft = { ...record, orderId: draft.orderId, baseVersion: draft.baseVersion };
     checkOrigin(state.draft, orders);
@@ -165,7 +167,7 @@ export function validateBookState(raw) {
   if (raw.pendingCheck != null) {
     const key=raw.pendingCheck?.key;
     const fit=state.draft ?? orders.get(state.selectedOrderId);
-    if (FIELD_KEYS.has(key) && Number.isFinite(fit?.measurements?.[key])) {
+    if (fieldsFor(fit).some(f=>f.key===key) && Number.isFinite(fit?.measurements?.[key])) {
       state.pendingCheck={key,before:fit.measurements[key],proposed:null};
       if(raw.pendingCheck.multiple===true)state.pendingCheck.multiple=true;
     }

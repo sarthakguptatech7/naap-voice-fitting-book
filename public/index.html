@@ -50,7 +50,14 @@
       <div id="trial-panel" class="trial-panel" role="status" hidden></div>
       <div class="sheet-title">
         <div class="customer-title"><span id="sheet-status"></span><h1 id="sheet-heading"></h1><div id="fitting-meta" hidden><span id="garment-label"></span><span id="revision-label"></span><button id="rename" type="button" hidden></button></div></div>
-        <form id="customer-form" autocomplete="off">
+        <div id="garment-control">
+          <span id="garment-title">Garment</span>
+          <button id="pick-garment" type="button" aria-haspopup="dialog" aria-labelledby="garment-title garment-name">
+            <span id="garment-art" aria-hidden="true"></span><span id="garment-name"></span>
+            <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+          </button>
+        </div>
+        <form id="customer-form"  autocomplete="off">
           <label for="customer-input" data-i18n="person">Customer name</label>
           <div><input id="customer-input" autocomplete="off" type="text" required maxlength="60"><button id="customer-submit" type="submit" data-i18n="startJob">Start</button></div>
           <section id="prior-fits" hidden></section>
@@ -102,7 +109,7 @@
       </div>
       <div class="measure-body">
         <div class="pattern">
-          <div class="paper-edge"></div><div id="drawing"></div><div id="caption"></div>
+          <div class="paper-edge"></div><div id="drawing"></div><div class="guide-label"><strong id="guide-garment"></strong><div id="caption"></div><small id="guide-tip" hidden></small></div>
         </div>
         <div class="measurements" id="measurement-rows"></div>
       </div>

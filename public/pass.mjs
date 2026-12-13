@@ -1,3 +1,4 @@
+import { garmentLabel } from './garments.mjs';
 import { qrPath } from './qr.mjs';
 import { makeCheck, verifyReturn, summary, observationText, inches } from './check.mjs';
 
@@ -30,7 +31,7 @@ export function checkPanel({order,orders,practice,hi,current,el}) {
   url.hash=ticket.token;
   const id=order.id+' · v'+order.version;
   const label=w('Open tape check','नाप जाँचें');
-  const meta=el('strong',{text:(ticket.practice?w('Practice · ','अभ्यास · '):'')+id+' · '+w('Finished kurta','तैयार कुर्ता')});
+  const meta=el('strong',{text:(ticket.practice?w('Practice · ','अभ्यास · '):'')+id+' · '+w('Finished ','तैयार ')+garmentLabel(ticket.garment,hi)});
   const note=el('p',{text:w('Ask the worker to scan and read the tape before seeing the target. Agree on measurement points and flat or full widths first.','कारीगर को स्कैन करके फीता पढ़ने दें। पर्ची के अंक बाद में दिखेंगे। पहले तय करें कि कहाँ से नापना है और चौड़ाई पूरी है या आधी।')});
   const status=el('span',{role:'status'});
   const open=el('a',{class:'button button-green',href:url.href,text:label,target:'_blank',rel:'noopener noreferrer',onclick:e=>{if(!current())e.preventDefault();}});
@@ -48,12 +49,12 @@ export function checkPanel({order,orders,practice,hi,current,el}) {
       const result=verifyReturn(ticket,code.value);
       const report=summary(result);
       const history=result.seen.slice(0,result.seen.length-report.observations.length);
-      const head=report.all?w('All five readings match this slip.','पाँचों नाप मिल गए।'):
+      const head=report.all?w('All '+ticket.fields.length+' readings match this slip.','सभी '+ticket.fields.length+' नाप मिल गए।'):
         w(report.differences+' different · '+report.missing+' unchecked',report.differences+' अलग · '+report.missing+' बाकी');
       message.append(el('b',{text:head}),el('p',{text:w('Tape / slip · difference','फीता / पर्ची · अंतर')}));
       for(const r of report.observations) {
         const old=history.find(t=>t.key===r.key);
-        const line=el('p',{text:observationText(r,hi)});
+        const line=el('p',{text:observationText(r,hi,ticket.garment)});
         if(old)line.append(el('small',{text:w('First reading ','पहली रीडिंग ')+inches(old.q)}));
         if(r.echo || old?.echo)line.append(el('small',{text:(r.echo?w('Matches ','इससे मिलता है '):w('First reading matched ','पहली रीडिंग इससे मिली '))+ticket.source.id+' v'+ticket.source.version}));
         message.append(line);
@@ -65,7 +66,7 @@ export function checkPanel({order,orders,practice,hi,current,el}) {
     message.scrollIntoView({block:'nearest'});
   }});
   code.oninput=()=>message.replaceChildren();
-  const privacy=el('small',{text:w('Only share with the worker. Anyone with the link can read slip numbers, versions and measurements, including earlier changed values. No name or notes. A new version needs a new link.','लिंक सिर्फ कारीगर को दें। इसमें पर्ची नंबर, संस्करण, नाप और पुराने बदले हुए नाप हैं। नाम या नोट नहीं। नई पर्ची पर नया लिंक दें।')});
+  const privacy=el('small',{text:w('Only share with the worker. Anyone with the link can read the garment type, slip numbers, versions and measurements, including earlier changed values. No name or notes. A new version needs a new link.','लिंक सिर्फ कारीगर को दें। इसमें कपड़े का प्रकार, पर्ची नंबर, संस्करण, नाप और पुराने बदले हुए नाप हैं। नाम या नोट नहीं। नई पर्ची पर नया लिंक दें।')});
   view.append(meta,note);
   if(['localhost','127.0.0.1','[::1]'].includes(url.hostname)){
     view.append(el('small',{text:w('Local copy. Open here, or use the hosted site for a second phone.','दूसरे फ़ोन पर जाँचने के लिए ऑनलाइन साइट खोलें।')}));

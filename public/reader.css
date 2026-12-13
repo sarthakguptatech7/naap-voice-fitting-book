@@ -32,9 +32,12 @@ h2{font-size:1.6rem}
 .desk{border-top:4px solid var(--ink)}
 aside{background:#fcfbf4}
 .lead{justify-content:space-between}
+.desk,aside,.lead>div:first-child,.row span:first-child{min-width:0;overflow-wrap:anywhere}
+.row span:first-child{text-align:left}
+.row b{white-space:nowrap}
 #field{font-size:2.45rem;margin:4px 0}
 #drawing{width:115px;flex-shrink:0}
-#drawing svg{display:block;width:100%}
+#drawing svg{display:block;width:100%;height:auto}
 #verdict{margin:16px 0 12px;background:#f3f2e9;border-left:3px solid #cbb06c;padding:14px 16px;border-radius:0 7px 7px 0}
 #verdict strong{display:block;font-size:1.8rem;margin:0 0 4px}
 #verdict b{font-size:1rem;line-height:1.35}

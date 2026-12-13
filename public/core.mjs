@@ -1,13 +1,14 @@
 /** Naap's bounded command engine. All measurements are in inches. */
-export const FIELDS = Object.freeze([
-  { key: 'length', label: 'Length', hi: 'लंबाई' },
-  { key: 'chest', label: 'Chest', hi: 'सीना' },
-  { key: 'waist', label: 'Waist', hi: 'कमर' },
-  { key: 'shoulder', label: 'Shoulder', hi: 'कंधा' },
-  { key: 'sleeve', label: 'Sleeve', hi: 'आस्तीन' },
-]);
+import {
+  fieldsFor, garmentLabel, garmentKey, garmentMentions, FIELD_ALIASES, ALL_FIELDS, validGarment, maxInches
+} from './garments.mjs';
+
+// Legacy kurta checks import FIELDS. New work always follows the active garment.
+export const FIELDS = fieldsFor('kurta');
+const garmentOf = value => typeof value === 'string' ? value : value?.garment ?? 'kurta';
 
 const ALIASES = {
+  ...FIELD_ALIASES,
   length: ['length', 'lambai', 'lambaai', 'lambayi', 'लंबाई', 'लम्बाई', 'लंबाइ', 'लम्बाइ', 'लेंथ', 'लेंग्थ', 'लैन्थ', 'लेंथ्'],
   chest: ['chest', 'seena', 'sina', 'seene', 'chhati', 'chaati', 'chhaati', 'सीना', 'सीने', 'छाती', 'चेस्ट', 'चैस्ट'],
   waist: ['waist', 'waistline', 'kamar', 'कमर', 'वेस्ट', 'वेस्टलाइन'],
@@ -67,7 +68,9 @@ Object.entries({
   'arthis': 38, 'artees': 38, 'untaalis': 39, 'chaalis': 40, 'iktaalis': 41,
   'bayaalis': 42, 'taintaalis': 43, 'chavaalis': 44, 'paintaalis': 45, 'pachaas': 50,
   'अडतीस': 38, 'अडतालीस': 48, 'सत्रा': 17, 'सतरह': 17, 'बाईश': 22, 'बत्तिस': 32,
-  'चालिस': 40, 'छत्तिस': 36, 'सैंतिस': 37,
+  'चालिस': 40, 'छत्तिस': 36, 'सैंतिस': 37, 'चौवालीस': 44, 'चवालीस': 44, 'चौवालिस': 44,
+  'chauvalis': 44, 'chauwalis': 44, 'chauwaalis': 44, 'chawalis': 44, 'chavaalis': 44,
+  'chiyalis': 46, 'chhiyalis': 46, 'sola': 16,
   'satra': 17, 'chhatis': 36, 'attis': 38, 'adthis': 38,
   'one hundred': 100, 'एक सौ': 100, 'ek sau': 100, 'hundred': 100,
 }).forEach(([word, n]) => NUMBER_WORDS.set(word.normalize('NFC'), n));
@@ -93,13 +96,23 @@ export function normalize(text) {
     .replace(/[०-९]/g, d => String('०१२३४५६७८९'.indexOf(d)))
     .replace(/[\u200b-\u200d\ufeff]/g, '')
     .replace(/[“”]/g, '"').replace(/[‘’]/g, "'")
-    .replace(/[।;]/g, ',').replace(/\s+/g, ' ').trim();
+    .replace(/[।;]/g, ',').replace(/\s+/g, ' ').trim()
+    // Only the garment slot in an explicit new order. A conversational
+    // “sorry” between measurements must remain a correction cue.
+    .replace(/^((?:please )?(?:new|न्यू|नई|नयी|nayi) )(?:sorry|sarry|सॉरी|सोरी)(?= (?:for|फॉर) [\p{L}])/u, '$1sari');
 }
 
 function integerWords(text) {
   const value = trimClause(text).replace(/-/g, ' ').replace(/\s+/g, ' ');
   if (/^\d+$/.test(value)) return Number(value);
   if (NUMBER_WORDS.has(value)) return NUMBER_WORDS.get(value);
+  const hundreds = value.match(/^(one|two|three|four|एक|दो|तीन|चार|ek|do|teen|char|chaar|[1-4]) (?:hundred|सौ|sau)(?: (?:and )?(.+))?$/u);
+  if (hundreds) {
+    const rest = hundreds[2] ?? '0';
+    if (/(?:hundred|सौ|sau)/u.test(rest)) return null;
+    const remainder = integerWords(rest);
+    return remainder === null || remainder >= 100 ? null : 100 * integerWords(hundreds[1]) + remainder;
+  }
   const words = value.split(' ');
   if (words.length === 2 && ENGLISH_TENS[words[0]] && ENGLISH_SMALL.indexOf(words[1]) > 0 && ENGLISH_SMALL.indexOf(words[1]) < 10) {
     return ENGLISH_TENS[words[0]] + ENGLISH_SMALL.indexOf(words[1]);
@@ -172,14 +185,14 @@ export function parseNumber(input) {
 export function createInitialState() {
   return {
     schemaVersion: 1, orders: [], draft: null, selectedOrderId: null, undoStack: [],
-    lastTranscript: '', message: 'Start a kurta job. Say “new kurta for Ravi”.',
+    lastTranscript: '', message: 'Start an order. Say “new kurta for Ravi”.',
     needsClarification: [], pendingConfirmation: false, pendingChoice: null, pendingField: null,
     pendingAdjustment: null, pendingCheck: null, audit: [], lastIntent: 'idle',
   };
 }
 
-function blankDraft() {
-  return { orderId: null, customer: '', garment: 'kurta', basis: 'unspecified', dueDate: '', measurements: {}, notes: '', baseVersion: 0 };
+function blankDraft(garment = 'kurta') {
+  return { orderId: null, customer: '', garment, basis: 'unspecified', dueDate: '', measurements: {}, notes: '', baseVersion: 0 };
 }
 
 function nowDate(now) {
@@ -288,7 +301,7 @@ function missingFields(draft) {
   if (!draft) return ['Start a job first. Say “new kurta for Ravi”.'];
   const missing = [];
   if (!draft.customer) missing.push('customer name');
-  for (const field of FIELDS) if (!Number.isFinite(draft.measurements[field.key])) missing.push(field.label.toLowerCase());
+  for (const field of fieldsFor(draft)) if (!Number.isFinite(draft.measurements[field.key])) missing.push(field.label.toLowerCase());
   return missing;
 }
 
@@ -299,16 +312,16 @@ function prettyNumber(value) {
 export function readback(state) {
   const item = state.draft ?? selected(state);
   if (!item) return 'No job is selected. Say “new kurta for Ravi”.';
-  const measurements = FIELDS.map(f => `${f.label} ${prettyNumber(item.measurements[f.key])}`).join(', ');
+  const measurements = fieldsFor(item).map(f => `${f.label} ${prettyNumber(item.measurements[f.key])}`).join(', ');
   const target = !state.draft ? `Order ${item.id}, version ${item.version}.`
     : item.orderId ? `Alteration to ${item.orderId}, version ${item.baseVersion + 1}.`
     : item.copiedFrom ? `New order using ${item.copiedFrom.orderId}, version ${item.copiedFrom.version}.` : 'New order.';
-  return `${target} ${item.customer || 'Customer not set'}, kurta. ${basisNames[item.basis] || basisNames.unspecified}. ${measurements}. All measurements in inches.${item.dueDate ? ` Due ${item.dueDate}.` : ' Due date not set.'}${item.notes ? ` Note: ${item.notes}` : ''}`;
+  return `${target} ${item.customer || 'Customer not set'}, ${garmentLabel(item).toLowerCase()}. ${basisNames[item.basis] || basisNames.unspecified}. ${measurements}. All measurements in inches.${item.dueDate ? ` Due ${item.dueDate}.` : ' Due date not set.'}${item.notes ? ` Note: ${item.notes}` : ''}`;
 }
 
 function validCustomer(raw) {
   const text = trimClause(raw).replace(/^(?:named|name is|का नाम|नाम)\s+/u, '');
-  if (!text || text.length > 60 || !/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u.test(text)) return null;
+  if (!text || text.length > 60 || garmentMentions(text).length || !/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u.test(text)) return null;
   if (/\b(?:order|kurta|new|please|customer|shirt|trouser|pants)\b/u.test(text) || /(?:कुर्ता|नया|ग्राहक)/u.test(text)) return null;
   // Do not store an unfinished "for …" or another instruction as the name.
   if (/(?:^|\s)(?:for|and|save|confirm|banao|karo|के|लिए|और|बनाओ|करो|सेव|पक्का|फॉर|कृपया)(?:\s|$)/u.test(text)) return null;
@@ -338,24 +351,39 @@ function parseHead(raw) {
   if (/^(?:(?:can|could) you )?(?:please\s+)?(?:correct|change|update|set|make|बदलो|बदलें|सुधारो|ठीक करो)(?: the)?$/u.test(text)) return {};
   if (/^(?:(?:please )?(?:increase|add|lengthen)(?: the)?|बढ़ाओ|बढाओ|badhao)$/u.test(text)) return { delta: 1 };
   if (/^(?:(?:please )?(?:decrease|reduce|subtract|shorten)(?: the)?|घटाओ|ghatao)$/u.test(text)) return { delta: -1 };
-  // A creation verb belongs only to a new job, never to a measurement or note.
-  const request = text.replace(/\s+(?:बनाओ|बना दो|बना दीजिए|बना देना|बनाना है|बनाना हैं|शुरू करो|banao|bana do|bana dena|banana hai)$/u, '');
-  let match = request.match(/^(?:(?:start|create|make|add|शुरू करो)\s+)?(?:(?:a|एक|ek)\s+)?(?:new|naya|nayi|नया|नई|नयी|न्यू)\s+(?:kurta(?:\s+order)?|order|job|कुर्ता|ऑर्डर|आर्डर)(?=$|[\s,:.])\s*(.*)$/u);
+  // Bind a single explicit garment to the order header. A second item or
+  // a garment word inside a customer name cannot redirect measurements.
+  const request = text.replace(/\s+(?:बनाओ|बना दो|बना दीजिए|बना देना|बनान[ाीे] हैं?|सिलन[ाीे] हैं?|सिल दो|शुरू करो|banao|bana do|bana dena|banan[ai] hai|siln[ai] hai)$/u, '');
+  const items = garmentMentions(request);
+  if (items.length === 1) {
+    const { key: garment, index, end } = items[0];
+    const left = trimClause(request.slice(0, index));
+    const right = trimClause(request.slice(end)).replace(/^(?:order|ऑर्डर)(?=$|[\s,:.])/u, '').trim();
+    let name;
+    if (/^(?:(?:start|create|make|add|शुरू करो) )?(?:(?:a|an|एक|ek) )?(?:new|naya|nayi|nai|naye|नया|नई|नयी|नए|नये|न्यू)(?: pair of| order for)?$/u.test(left)
+        || /^(?:start|create|make|add|select|choose|switch to|change garment to|garment|कपड़ा चुनो)(?: a| an| एक| ek)?$/u.test(left)
+        || (!left && (!right || /^(?:for|फॉर|customer|कस्टमर) /u.test(right) || request !== text))) {
+      name = trimClause(right).replace(/^(?:for|customer|grahak|ग्राहक|कस्टमर|फॉर|बनाओ|banao)\s+/u, '')
+        .replace(/\s+(?:ke liye|के लिए)$/u, '');
+    } else if (!right) {
+      const person = left.match(/^(.+?)\s+(?:ke liye|ka|ki|ke|के लिए|का|की|के)(?: (?:ek|एक))?(?: (?:naya|nayi|nai|naye|नया|नई|नयी|नए|नये|new|न्यू))?$/u);
+      if (person) name = person[1];
+    }
+    if (name === '') return { newOrder: true, garment, customer: '' };
+    if (name) {
+      const customer = validCustomer(name);
+      return customer ? { newOrder: true, garment, customer }
+        : { error: 'Please state only the customer name after “new ' + garmentLabel(garment).toLowerCase() + ' for”.' };
+    }
+  }
+  let match = request.match(/^(?:(?:start|create|make|add|शुरू करो)\s+)?(?:(?:a|एक|ek)\s+)?(?:new|naya|nayi|नया|नई|नयी|न्यू)\s+(?:order|job|ऑर्डर|आर्डर)(?=$|[\s,:.])\s*(.*)$/u);
   if (match) {
     const tail = trimClause(match[1]);
     if (!tail) return { newOrder: true, customer: '' };
-    const name = tail.replace(/^(?:for|customer|grahak|ग्राहक|कस्टमर|फॉर|बनाओ|banao)\s+/u, '')
-      .replace(/\s+(?:ke liye|के लिए)$/u, '');
-    const customer = validCustomer(name);
-    return customer ? { newOrder: true, customer } : { error: 'Please state only the customer name after “new kurta for”.' };
-  }
-  match = request.match(/^(.+?)\s+(?:ke liye|ka|ki|के लिए|का|की)\s+(?:(?:ek|एक)\s+)?(?:naya|nayi|नया|नई|नयी|new|न्यू)\s+(?:kurta|कुर्ता|order|ऑर्डर|आर्डर)$/u);
-  if (match) {
-    const customer = validCustomer(match[1]);
+    const customer = validCustomer(tail.replace(/^(?:for|customer|grahak|ग्राहक|कस्टमर|फॉर|बनाओ|banao)\s+/u, '').replace(/\s+(?:ke liye|के लिए)$/u, ''));
     return customer ? { newOrder: true, customer } : { error: 'Please say a clear customer name.' };
   }
-  // “Ravi के लिए एक कुर्ता बनाना है” also explicitly requests a new garment.
-  match = request !== text && request.match(/^(.+?) (?:के लिए|का|ke liye|ka) (?:एक |ek )?(?:kurta|कुर्ता)$/u);
+  match = request.match(/^(.+?)\s+(?:ke liye|ka|ki|के लिए|का|की)\s+(?:(?:ek|एक)\s+)?(?:naya|nayi|नया|नई|नयी|new|न्यू)\s+(?:order|ऑर्डर|आर्डर)$/u);
   if (match) {
     const customer = validCustomer(match[1]);
     return customer ? { newOrder: true, customer } : { error: 'Please say a clear customer name.' };
@@ -368,7 +396,11 @@ function parseHead(raw) {
   return { error: `I could not understand “${text}”. Try “new kurta for Ravi”, “chest 38.5”, “read back” or “show Ravi”.` };
 }
 
-const fieldLookup = new Map(Object.entries(ALIASES).flatMap(([key, values]) => values.map(value => [normalize(value), key])));
+const fieldLookup = new Map(Object.entries(ALIASES).flatMap(([key, values]) =>
+  [...values, key].map(value => [normalize(value), key])));
+for (const f of ALL_FIELDS) {
+  for (const name of [f.label, f.hi]) if (!fieldLookup.has(normalize(name))) fieldLookup.set(normalize(name), f.key);
+}
 const alternatives = words => [...words].map(normalize).sort((a, b) => b.length - a.length)
   .map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 // Bind sleeve length before any standalone label. Mixed-script transcripts
@@ -380,42 +412,57 @@ const sleeveLength = sleeveWord + ' (?:(?:की|का|ki|ka) )?' + lengthWord 
 // Either boundary may touch digits ("सीना38कमर36") but not a word.
 const fieldMarker = new RegExp('(?<![\\p{L}\\p{M}])(?:(' + sleeveLength +
   ')|(' + alternatives(fieldLookup.keys()) + '))(?![\\p{L}\\p{M}])', 'gu');
-function markers(text) {
-  return [...text.matchAll(fieldMarker)].map(match => ({
-    key: match[1] ? 'sleeve' : fieldLookup.get(match[2]), label: match[0],
-    index: match.index, end: match.index + match[0].length,
-  }));
+function markers(text, garment = 'kurta') {
+  const fields = fieldsFor(garment);
+  const items = garmentMentions(text);
+  return [...text.toLowerCase().matchAll(fieldMarker)].filter(m =>
+    !items.some(g => g.index <= m.index && g.end >= m.index + m[0].length)).map(match => {
+    let key = match[1] ? 'sleeve' : fieldLookup.get(match[2]);
+    if (key === 'chest' && fields.some(f => f.key === 'bust')) key = 'bust';
+    else if (key === 'bust' && fields.some(f => f.key === 'chest')) key = 'chest';
+    return { key, label: match[0], index: match.index, end: match.index + match[0].length };
+  });
 }
 
 /** Offsets refer to normalize(input), regardless of the script of the digits. */
-export function measurementMentions(input) { return markers(normalize(input)); }
+export function measurementMentions(input, garment = 'kurta') {
+  return markers(normalize(input), garment);
+}
 
-// A name immediately before "length" can otherwise swallow "cuff" or
-// "pant" and silently redirect a measurement to the kurta's body length.
-// The same guard is available to alternate transcription paths.
-export function unsupportedMeasurementScope(input) {
+// Reject unsupported parts before a name or another field can absorb them.
+// Remove only whole labels known to be valid on the current template.
+export function unsupportedMeasurementScope(input, garment = 'kurta') {
   const text = normalize(input);
+  const items = garmentMentions(text);
+  if (items.some(m => m.key !== garmentOf(garment))) return true;
+  const fields = fieldsFor(garment);
+  const marks = markers(text, garment);
+  if (marks.some(m => m.key !== 'dueDate' && !fields.some(f => f.key === m.key))) return true;
+  let rest = text;
+  for (const span of [...items, ...marks].sort((a,b) => b.index - a.index)) {
+    rest = rest.slice(0, span.index) + ' '.repeat(span.end - span.index) + rest.slice(span.end);
+  }
   const qualifiers = text.replace(/([\p{L}\p{M}]+|\d+) (?:and|और|aur) (?:a )?(?:half|आधा|आधी|aadha|aadhi|adha) /gu,
     (phrase, number) => integerWords(number) !== null ? number + ' ' : phrase);
-  return /(?<![\p{L}\p{M}])(?:sides?|arms?|armholes?|armpits?|arm hole|haath|hath|hands?|cuffs?|necklines?|necks?|collars?|hips?|seat|biceps?|elbows?|wrists?|thighs?|inseam|leg|hem|slit|pockets?|pant(?:s)?|trousers?|shirts?|blouse|salwar|pyjamas?|pajamas?|kurti|pajama|paijama|gala|mori|ghera|हाथ|हाथों|गला|गले|कॉलर|कालर|कफ|कलाई|कोहनी|आर्महोल|बगल|आसन|मोहरी|कूल्हे|हिप्स?|पैंट|पेंट|पाजामा|पजामा|पायजामा|सलवार|कुर्ती|शर्ट|ब्लाउज|जेब)(?![\p{L}\p{M}])/u.test(text)
+  return /(?<![\p{L}\p{M}])(?:sides?|arms?|armholes?|armpits?|arm hole|haath|hath|hands?|cuffs?|necklines?|necks?|collars?|hips?|seat|biceps?|elbows?|wrists?|thighs?|inseam|leg|hem|slit|pockets?|pant(?:s)?|trousers?|shirts?|blouse|salwar|pyjamas?|pajamas?|kurti|pajama|paijama|gala|mori|ghera|हाथ|हाथों|गला|गले|कॉलर|कालर|कफ|कलाई|कोहनी|आर्महोल|बगल|आसन|मोहरी|कूल्हे|हिप्स?|पैंट|पेंट|पाजामा|पजामा|पायजामा|सलवार|कुर्ती|शर्ट|ब्लाउज|जेब)(?![\p{L}\p{M}])/u.test(rest)
     || /(?:^|[\s,])(?:flat|flat lay|half|आधा|आधी|aadha|aadhi|adha) (?:chest|waist|सीना|छाती|चेस्ट|कमर|वेस्ट|seena|kamar)(?![\p{L}\p{M}])/u.test(qualifiers);
 }
 
-export function measurementKey(input) {
+export function measurementKey(input, garment = 'kurta') {
   const text = trimClause(normalize(input));
-  const first = markers(text)[0];
+  const first = markers(text, garment)[0];
   return first?.key !== 'dueDate' && first?.label === text ? first.key : undefined;
 }
 
 // A verification reads one actual tape value. It has no edit grammar, no
 // fallback to another field and no access to the expected number on the slip.
-export function parseInspection(input, fieldKey) {
-  const field = FIELDS.find(f => f.key === fieldKey);
+export function parseInspection(input, fieldKey, garment = 'kurta') {
+  const field = fieldsFor(garment).find(f => f.key === fieldKey);
   if (!field) return { error: 'Select a measurement first.' };
   const error = 'Say one final ' + field.key + ' measurement in inches.';
   if ((typeof input !== 'string' && typeof input !== 'number') || String(input).length > 160) return { error };
   let text = trimClause(normalize(input));
-  const found = markers(text);
+  const found = markers(text, garment);
   if (found.length) {
     const mark = found[0];
     if (found.length !== 1 || mark.key !== fieldKey ||
@@ -429,7 +476,7 @@ export function parseInspection(input, fieldKey) {
   // hyphens in numbers such as twenty-two but never strip a numeric sign.
   if (!text || /\.\d{3,}/u.test(text) || /[,:;!?]|(?<![a-z])-|-(?![a-z])|\.(?!\d)/u.test(text)) return { error };
   const value = parseNumber(text);
-  if (!Number.isFinite(value) || value < 1 || value > 100 || !Number.isInteger(value * 4)) return { error };
+  if (!Number.isFinite(value) || value < 1 || value > maxInches(garment,fieldKey) || !Number.isInteger(value * 4)) return { error };
   return { value };
 }
 
@@ -484,13 +531,26 @@ function foldCorrections(text, found) {
 
 // "40 length, 38 chest" is only a reverse list when *every* number has
 // its own following label. Never infer a field from the order of numbers.
-function valueFirstList(text, found) {
-  if (!found[0]?.index || found.at(-1).end !== text.length || found.length > FIELDS.length) return text;
+function valueFirstList(text, found, garment) {
+  if (!found[0]?.index || found.at(-1).end !== text.length || found.length > fieldsFor(garment).length) return text;
   const pairs = [];
   let start = 0;
   for (const marker of found) {
     const pair = trimClause(text.slice(start, marker.index));
-    const value = parseInspection(start ? pair.replace(/^(?:and|और|aur)\s+/u, '') : pair, marker.key);
+    let value = parseInspection(start ? pair.replace(/^(?:and|और|aur)\s+/u, '') : pair, marker.key, garment);
+    // “New jeans for Mira, 30 waist, 38 hip” has a name before the first pair.
+    if (!start && value.error) {
+      for (const gap of [...pair.matchAll(/[,\s]+/gu)].slice(-10)) {
+        const reading = parseInspection(pair.slice(gap.index + gap[0].length), marker.key, garment);
+        if (reading.error) continue;
+        const prefix = beforeLabel(pair.slice(0, gap.index));
+        const head = parseHead(prefix);
+        if (!head.newOrder && !head.customer) continue;
+        pairs.push(prefix);
+        value = reading;
+        break;
+      }
+    }
     if (value.error) return text;
     pairs.push(marker.key + ' ' + value.value);
     start = marker.end;
@@ -500,18 +560,18 @@ function valueFirstList(text, found) {
 
 // A mid-utterance correction replaces the first proposal. Both proposals
 // refer to the same original value, never to an intermediate changed draft.
-function parseMeasurement(raw, previous, globalDelta) {
+function parseMeasurement(raw, previous, globalDelta, maximum) {
   const text = trimClause(raw);
   const correction = text.match(correctionCue);
-  if (!correction) return parseSingleMeasurement(text, previous, globalDelta);
-  const first = parseSingleMeasurement(correction[1], previous, globalDelta);
+  if (!correction) return parseSingleMeasurement(text, previous, globalDelta, 0, maximum);
+  const first = parseSingleMeasurement(correction[1], previous, globalDelta, 0, maximum);
   if (first.error) return first;
   const replacement = trimClause(correction[2]).replace(correctionFiller, '');
   if (correctionCue.test(replacement)) return { error: 'Please repeat the field and its final value once.' };
-  return parseSingleMeasurement(replacement, previous, undefined, first.direction);
+  return parseSingleMeasurement(replacement, previous, undefined, first.direction, maximum);
 }
 
-function parseSingleMeasurement(raw, previous, globalDelta, correctedDirection = 0) {
+function parseSingleMeasurement(raw, previous, globalDelta, correctedDirection = 0, maximum = 100) {
   let text = trimClause(raw).replace(/(\d|half|quarter|quarters)-inch(?:es)?\b/gu, '$1 inch')
     .replace(/(?:^|\s)(?:बढ़ा|बढा|badha|badhaa)\s+(?:दो|दें|दीजिए|देना|do|dena)(?=\s|$)/gu, ' बढ़ाओ ')
     .replace(/(?:^|\s)(?:घटा|ghata)\s+(?:दो|दें|दीजिए|देना|do|dena)(?=\s|$)/gu, ' घटाओ ').trim();
@@ -549,7 +609,7 @@ function parseSingleMeasurement(raw, previous, globalDelta, correctedDirection =
   if (delta && value === 0) return { error: 'Please give a positive amount to increase or decrease.' };
   if (delta && !Number.isFinite(previous)) return { direction: delta, error: 'A relative change needs an existing measurement. Set its full value first.' };
   const result = delta ? previous + delta * value : value;
-  if (result < 1 || result > 100) return { error: 'This prototype accepts measurements from 1 to 100 inches. Please check the value and unit.' };
+  if (result < 1 || result > maximum) return { error: 'This prototype accepts measurements from 1 to ' + maximum + ' inches. Please check the value and unit.' };
   return { value: result, direction: delta };
 }
 
@@ -557,7 +617,7 @@ function review(state) {
   const missing = missingFields(state.draft);
   if (missing.length) {
     state.pendingConfirmation = false;
-    if (missing.length === 1 && FIELDS.some(f => f.key === missing[0])) state.pendingField = missing[0];
+    if (missing.length === 1) state.pendingField = fieldsFor(state.draft).find(f => f.label.toLowerCase() === missing[0])?.key ?? null;
     return refuse(state, [`Before saving, add: ${missing.join(', ')}.`]);
   }
   state.pendingConfirmation = true;
@@ -573,15 +633,18 @@ function commit(state, context) {
   if (!state.pendingConfirmation) return review(state);
   if (missingFields(draft).length) return review(state);
   const original = draft.orderId ? state.orders.find(order => order.id === draft.orderId) : null;
-  if (draft.orderId && (!original || original.version !== draft.baseVersion)) {
+  if (draft.orderId && (!original || original.version !== draft.baseVersion || original.garment !== draft.garment)) {
     state.pendingConfirmation = false;
     return refuse(state, 'This job changed after the draft was opened. Reopen the current job before correcting it.');
+  }
+  if (!validGarment(draft.garment) || Object.keys(draft.measurements).length !== fieldsFor(draft).length) {
+    return refuse(state, 'Check the garment and measurements before saving.');
   }
   if (draft.copiedFrom) {
     const origin = draft.copiedFrom;
     const source = state.orders.find(order => order.id === origin.orderId && order.id !== draft.orderId);
     const fit = source?.versions?.find(entry => entry.version === origin.version);
-    if (!fit || !FIELDS.every(f => Number.isFinite(fit.measurements?.[f.key])
+    if (!fit || fit.garment !== draft.garment || !fieldsFor(draft).every(f => Number.isFinite(fit.measurements?.[f.key])
       && fit.measurements[f.key] === origin.measurements?.[f.key])) {
       return refuse(state, 'The original confirmed fit could not be verified. Choose the source order again.');
     }
@@ -589,7 +652,7 @@ function commit(state, context) {
   const unchanged = original && original.customer === draft.customer && original.garment === draft.garment
     && (original.basis ?? 'unspecified') === (draft.basis ?? 'unspecified')
     && original.dueDate === draft.dueDate && original.notes === draft.notes
-    && FIELDS.every(field => original.measurements[field.key] === draft.measurements[field.key]);
+    && fieldsFor(draft).every(field => original.measurements[field.key] === draft.measurements[field.key]);
   if (unchanged) {
     state.draft = null;
     state.pendingConfirmation = false;
@@ -605,7 +668,7 @@ function commit(state, context) {
     && normalize(order.customer) === normalize(draft.customer) && order.garment === draft.garment
     && (order.basis ?? 'unspecified') === (draft.basis ?? 'unspecified')
     && order.dueDate === draft.dueDate && order.notes === draft.notes
-    && FIELDS.every(f => order.measurements[f.key] === draft.measurements[f.key]));
+    && fieldsFor(draft).every(f => order.measurements[f.key] === draft.measurements[f.key]));
   if (identical) {
     state.pendingConfirmation = false;
     return refuse(state, `An identical open job already exists: ${identical.id}. Say “discard draft”, then “show order ${identical.id}” to open it.`);
@@ -614,7 +677,7 @@ function commit(state, context) {
   const largest = state.orders.reduce((max, order) => Math.max(max, Number(order.id.replace(/^N/u, '')) || 0), 0);
   const id = original?.id ?? `N${String(largest + 1).padStart(3, '0')}`;
   const version = (original?.version ?? 0) + 1;
-  const record = { customer: draft.customer, garment: 'kurta', basis: draft.basis ?? 'unspecified', dueDate: draft.dueDate,
+  const record = { customer: draft.customer, garment: draft.garment, basis: draft.basis ?? 'unspecified', dueDate: draft.dueDate,
     measurements: clone(draft.measurements), notes: draft.notes, ...(draft.copiedFrom ? { copiedFrom: clone(draft.copiedFrom) } : {}) };
   const versionRecord = { ...clone(record), version, confirmedAt: time, source: context.source };
   // A new version needs work again. The unchanged case above keeps the old status.
@@ -692,13 +755,20 @@ function orderNumber(query) {
   return integerWords(words.replace(/^वन$/u, 'one').replace(/^टू$/u, 'two').replace(/^थ्री$/u, 'three'));
 }
 
-function findOrder(state, query) {
-  const name = trimClause(normalize(query)).replace(/\s+(?:ka|ki|के|का|की)\s+(?:kurta|order|job|कुर्ता|ऑर्डर|naap|maap|नाप|माप)$/u, '').replace(/\s+(?:kurta|कुर्ता)$/u, '');
+function findOrder(state, query, requested) {
+  let name = trimClause(normalize(query));
+  const [item, extra] = garmentMentions(name);
+  if (extra || (item && requested && item.key !== requested)) return { matches: [], suggested: false };
+  if (item?.end === name.length) name = trimClause(name.slice(0, item.index)).replace(/(?:'s|\s+(?:ka|ki|ke|के|का|की))$/u, '');
+  else if (item?.index === 0) name = trimClause(name.slice(item.end)).replace(/^for\s+/u, '');
+  name = name.replace(/\s+(?:ka|ki|के|का|की)\s+(?:order|job|ऑर्डर|naap|maap|नाप|माप)$/u, '');
+  const garment = requested ?? item?.key;
+  const orders = garment ? state.orders.filter(o => o.garment === garment) : state.orders;
   const id = orderNumber(name);
-  if (id !== null) return { matches: state.orders.filter(order => Number(order.id.slice(1)) === id), suggested: false };
+  if (id !== null) return { matches: orders.filter(order => Number(order.id.slice(1)) === id), suggested: false };
   const key = spellingKey(name);
   let suggested = false;
-  const matches = state.orders.filter(order => {
+  const matches = orders.filter(order => {
     const customer = normalize(order.customer);
     if (customer === name) return true;
     if (key && /[\u0900-\u097f]/u.test(name) !== /[\u0900-\u097f]/u.test(customer) && spellingKey(customer) === key) {
@@ -713,7 +783,7 @@ function findOrder(state, query) {
 function askWhich(state, action, matches) {
   state.selectedOrderId = null;
   state.pendingChoice = { action, orderIds: matches.map(order => order.id) };
-  const options = matches.map((order, i) => `${i + 1}. ${order.customer}, ${order.id}, version ${order.version}${order.dueDate ? ` due ${order.dueDate}` : ''}`);
+  const options = matches.map((order, i) => `${i + 1}. ${order.customer}, ${garmentLabel(order)}, ${order.id}, version ${order.version}${order.dueDate ? ` due ${order.dueDate}` : ''}`);
   const question = matches.length === 1 ? 'Possible match in another script. Please confirm the job number.'
     : `${matches.length} jobs match. Which one? Say the job number or the place in this list.`;
   return refuse(state, `${question} ${options.join('. ')}.`);
@@ -730,14 +800,16 @@ function selectChoice(state, choice, answer, context) {
     /^(?:fourth|चौथा|चौथी|chautha)$/u,
   ].findIndex(pattern => pattern.test(ordinal));
   const id = orderNumber(answer);
-  const chosen = index >= 0 ? options[index] : options.find(order => Number(order.id.slice(1)) === id);
+  const byGarment = options.length > 1 ? options.filter(order => order.garment === garmentKey(answer)) : [];
+  const chosen = byGarment.length === 1 ? byGarment[0] :
+    index >= 0 ? options[index] : options.find(order => Number(order.id.slice(1)) === id);
   if (!chosen) return askWhich(state, choice.action, options);
   return openOrder(state, chosen.id, choice.action, context);
 }
 
-function openOrder(state, query, action, context) {
+function openOrder(state, query, action, context, garment) {
   if (state.draft) return refuse(state, 'You have an unconfirmed draft. Save it or say “discard draft” before opening another job.');
-  const { matches, suggested } = findOrder(state, query);
+  const { matches, suggested } = findOrder(state, query, garment);
   if (!matches.length) {
     state.selectedOrderId = null;
     return refuse(state, `No exact customer or job matched “${query}”. Use the customer name or a job number such as “show order N001”.`);
@@ -747,14 +819,14 @@ function openOrder(state, query, action, context) {
   state.pendingConfirmation = false;
   if (action === 'repeat') {
     const fit = order.versions.find(entry => entry.version === order.version);
-    if (!fit || !FIELDS.every(f => Number.isFinite(fit.measurements?.[f.key]) && fit.measurements[f.key] === order.measurements[f.key])) {
+    if (!fit || fit.garment !== order.garment || !fieldsFor(order).every(f => Number.isFinite(fit.measurements?.[f.key]) && fit.measurements[f.key] === order.measurements[f.key])) {
       return refuse(state, 'This job does not have a complete confirmed fit. Choose another job.');
     }
     remember(state);
     state.selectedOrderId = null;
-    state.draft = { ...blankDraft(), customer: fit.customer, basis: fit.basis ?? 'unspecified',
+    state.draft = { ...blankDraft(fit.garment), customer: fit.customer, basis: fit.basis ?? 'unspecified',
       measurements: clone(fit.measurements), copiedFrom: { orderId: order.id, version: fit.version, measurements: clone(fit.measurements) } };
-    state.message = `New kurta draft for ${fit.customer} using ${order.id}, version ${fit.version}. The old job is unchanged. Due date and notes are blank. Review the fit before saving.`;
+    state.message = `New ${garmentLabel(fit).toLowerCase()} draft for ${fit.customer} using ${order.id}, version ${fit.version}. The old job is unchanged. Due date and notes are blank. Review the fit before saving.`;
   } else if (action === 'edit') {
     remember(state);
     state.selectedOrderId = order.id;
@@ -769,22 +841,30 @@ function openOrder(state, query, action, context) {
 }
 
 function repeatQuery(text) {
-  const raw = politeRequest(text);
-  if (/^(?:repeat this(?: order| fit)?|repeat selected|same fit(?:,)? new kurta|new kurta (?:with|using) (?:the )?same (?:fit|measurements)|इसी नाप से नया कुर्ता|isi naap se naya kurta)$/u.test(raw)) return '';
+  const [item, extra] = garmentMentions(text);
+  if (extra) return null;
+  // Use one token for a multi-word garment while retaining its identity.
+  const raw = politeRequest(item ? text.slice(0,item.index) + 'garment' + text.slice(item.end) : text);
+  if (/^(?:repeat this(?: order| fit)?|repeat selected|same fit(?:,)? new garment|new garment (?:with|using) (?:the )?same (?:fit|measurements)|इसी नाप से (?:नया|नई|नयी) garment|isi naap se (?:naya|nayi|nai) garment)$/u.test(raw)) {
+    return { query: '', garment: item?.key };
+  }
   const patterns = [
     /^(?:repeat|रिपीट) ((?:order|ऑर्डर|आर्डर) .+?)(?: (?:करो|कर दो|karo|kar do))?$/u,
     /^((?:order|ऑर्डर|आर्डर) .+?) (?:repeat|रिपीट) (?:करो|कर दो|karo|kar do)$/u,
-    /^(?:repeat|copy)(?: (?:the )?(?:fit|measurements|kurta))?(?: from| for)? (.+)$/u,
-    /^(?:(?:make|start|create) (?:a )?)?new (?:kurta|order) (?:from|using|based on) (.+)$/u,
-    /^(?:new kurta for|another kurta for) (.+?)[, ]+(?:same fit|same measurements|(?:using|with) (?:the )?(?:last|previous|same) (?:fit|measurements))$/u,
-    /^(.+?) (?:ke|ka|ki|के|का|की) (?:pichh?le|pichh?la|purane|purana|पिछले|पिछला|पुराने|पुराना) (?:naap|nap|नाप|माप) (?:se|par|lekar|से|पर|लेकर) (?:ek |एक )?(?:naya kurta|नया कुर्ता)(?: banao| बनाओ)?$/u,
-    /^(.+?) (?:ka|ke liye|का|के लिए) (?:ek aur|एक और|naya|नया) (?:kurta|कुर्ता)[, ]+(?:same fit|same naap|pichh?le naap se|ussi naap se|उसी नाप से|पिछले नाप से|पुराने नाप से)$/u,
-    /^(?:naya kurta|नया कुर्ता) (.+?) (?:ke|के) (?:pichh?le|पुराने|पिछले) (?:naap se|नाप से)$/u,
-    /^(.+?) (?:ka|का) (?:kurta repeat karo|कुर्ता रिपीट करो|नाप दोहराओ)$/u,
+    /^(?:repeat|copy)(?: (?:the )?(?:fit|measurements|garment))?(?: from| for)? (.+)$/u,
+    /^(?:(?:make|start|create) (?:a )?)?new (?:garment|order) (?:from|using|based on) (.+)$/u,
+    /^(?:new garment for|another garment for) (.+?)[, ]+(?:same fit|same measurements|(?:using|with) (?:the )?(?:last|previous|same) (?:fit|measurements))$/u,
+    /^(.+?) (?:ke|ka|ki|के|का|की) (?:pichh?le|pichh?la|purane|purana|पिछले|पिछला|पुराने|पुराना) (?:naap|nap|नाप|माप) (?:se|par|lekar|से|पर|लेकर) (?:ek |एक )?(?:naya|nai|nayi|नया|नई|नयी) garment(?: banao| बनाओ)?$/u,
+    /^(.+?) (?:ka|ki|ke liye|का|की|के लिए) (?:ek aur|एक और|naya|nayi|nai|नया|नई|नयी) garment[, ]+(?:same fit|same naap|pichh?le naap se|ussi naap se|उसी नाप से|पिछले नाप से|पुराने नाप से)$/u,
+    /^(?:naya|nayi|nai|नया|नई|नयी) garment (.+?) (?:ke|के) (?:pichh?le|पुराने|पिछले) (?:naap se|नाप से)$/u,
+    /^(.+?) (?:ka|ki|का|की) (?:garment repeat karo|garment रिपीट करो|नाप दोहराओ)$/u,
   ];
   for (const pattern of patterns) {
     const match = raw.match(pattern);
-    if (match) return trimClause(match[1]);
+    if (match) return {
+      query: trimClause(item ? match[1].replace(/\bgarment\b/u, item.label) : match[1]),
+      garment: item?.key
+    };
   }
   return null;
 }
@@ -805,6 +885,8 @@ function saveRequest(words) {
 /** Process one finite command atomically. The input state is never mutated. */
 export function processCommand(inputState, input, { now, source = 'text' } = {}) {
   const state = clone(inputState ?? createInitialState());
+  delete state.fabricConversion;
+  delete state.nameUnclear;
   const { pendingChoice, pendingField, pendingAdjustment } = state;
   state.pendingChoice = null;
   state.pendingField = null;
@@ -829,11 +911,11 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
       state.lastIntent = 'unchanged';
       return state;
     }
-    if (/^(?:discard draft|cancel draft|draft hatao|ड्राफ्ट हटाओ|ड्राफ्ट रद्द करो|undo|undo last|undo last change|go back|वापस|पिछला बदलाव हटाओ|पिछला बदलाव वापस(?: करो)?|pichh?la badlav wapas(?: karo)?|wapas)$/u.test(commandWords)
+    if ((source === 'controls' && text.startsWith('garment ')) || /^(?:discard draft|cancel draft|draft hatao|ड्राफ्ट हटाओ|ड्राफ्ट रद्द करो|undo|undo last|undo last change|go back|वापस|पिछला बदलाव हटाओ|पिछला बदलाव वापस(?: करो)?|pichh?la badlav wapas(?: karo)?|wapas)$/u.test(commandWords)
         || (!state.draft && /^(?:show|find|open|edit|repeat|new|नया|दिखाओ|खोलो|सुधारो)\s/u.test(text))) {
       state.pendingCheck = null;
     } else {
-      const answer = parseInspection(text, check.key);
+      const answer = parseInspection(text, check.key, state.draft ?? selected(state));
       const current = (state.draft ?? selected(state))?.measurements?.[check.key];
       if (answer.error || check.before !== current) return askCheck(state, check);
       if (largeChange(current, answer.value) && answer.value !== check.proposed) {
@@ -845,7 +927,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     }
   }
   const note = raw.match(/^(?:note|notes|नोट)\s+([\s\S]+)$/iu);
-  if (!note && /(?:\b(?:cm|centimetres?|centimeters?|centimetre|feet|foot|millimetres?|mm)\b|सेंटीमीटर|सेंटीमेटर|सेमी|फुट|फ़ुट)/u.test(text)) return refuse(state, 'Naap currently records inches only. Please convert and say the measurement explicitly in inches; nothing was changed.');
+  if (!note && /(?:\b(?:cm|centimetres?|centimeters?|metres?|meters?|yards?|feet|foot|millimetres?|mm)\b|मीटर|गज|सेंटीमीटर|सेंटीमेटर|सेमी|फुट|फ़ुट)/u.test(text)) return refuse(state, 'Naap currently records inches only. Please convert and say the measurement explicitly in inches; nothing was changed.');
 
   if (pendingChoice) {
     if (/^(?:cancel|cancel choice|never mind|रद्द करो|रहने दो|rehne do)$/u.test(commandWords)) {
@@ -855,8 +937,8 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     }
     // Only an explicit lookup or fresh command may replace a pending choice.
     // Bare "yes" and unrelated measurements must never select a customer.
-    const newRequest = /^(?:show|find|open|retrieve|edit|repeat|copy|new|नया|दिखाओ|खोलो|सुधारो|undo|वापस)\s/u.test(text)
-      || /\s+(?:दिखाओ|dikhao|खोलो|नया कुर्ता|naya kurta)$/u.test(text) || repeatQuery(text) !== null;
+    const newRequest = /^(?:show|find|open|retrieve|edit|repeat|copy|new|नया|नई|नयी|naya|nayi|garment|दिखाओ|खोलो|सुधारो|undo|वापस)\s/u.test(text)
+      || /\s+(?:दिखाओ|dikhao|खोलो|नया कुर्ता|naya kurta)$/u.test(text) || repeatQuery(text) !== null || (parseHead(text).newOrder && !garmentKey(text));
     if (!newRequest) return selectChoice(state, pendingChoice, text, context);
   }
 
@@ -902,14 +984,14 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   }
   if (!raw.includes('?') && (agreement || saveRequest(commandWords))) return commit(state, context);
   if (/^(?:show jobs|show orders|list jobs|list orders|all jobs|सभी काम|सभी ऑर्डर|सारे ऑर्डर|saare order|sab order|काम दिखाओ)$/u.test(text)) {
-    state.message = state.orders.length ? `${state.orders.length} confirmed ${state.orders.length === 1 ? 'job' : 'jobs'}. ${state.orders.map(order => `${order.id}: ${order.customer}, ${order.status}${order.dueDate ? `, due ${order.dueDate}` : ''}`).join('. ')}` : 'No confirmed jobs yet.';
+    state.message = state.orders.length ? `${state.orders.length} confirmed ${state.orders.length === 1 ? 'job' : 'jobs'}. ${state.orders.map(order => `${order.id}: ${order.customer}, ${garmentLabel(order)}, ${order.status}${order.dueDate ? `, due ${order.dueDate}` : ''}`).join('. ')}` : 'No confirmed jobs yet.';
     state.lastIntent = 'list';
     return state;
   }
   const repeat = repeatQuery(text);
   if (repeat !== null) {
-    const target = repeat || selected(state)?.id;
-    return target ? openOrder(state, target, 'repeat', context) : refuse(state, 'Choose a confirmed job first. Say “repeat order N001”.');
+    const target = repeat.query || selected(state)?.id;
+    return target ? openOrder(state, target, 'repeat', context, repeat.garment) : refuse(state, 'Choose a confirmed job first. Say “repeat order N001”.');
   }
   if (/^(?:edit|edit selected|edit this|alter this|alter this order|नाप बदलो|इसी में बदलाव करो)$/u.test(text)) {
     const order = selected(state);
@@ -933,6 +1015,25 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   match = text.match(/^(?:edit measurements|edit|alter|change order|सुधारो)\s+(.+)$/u)
     ?? text.match(/^(.+?)\s+(?:ka naap badlo|का नाप बदलो|में बदलाव करो)$/u);
   if (match) return openOrder(state, match[1], 'edit', context);
+  // Only a confirmed dropdown action can clear existing dimensions. The
+  // customer and job details remain and Undo restores the full previous draft.
+  if (source === 'controls' && text.startsWith('garment ')) {
+    const garment = garmentKey(text.slice(8));
+    if (!garment || state.draft?.orderId || state.draft?.copiedFrom || (!state.draft && selected(state))) {
+      return refuse(state, 'Choose a garment on a new fitting.');
+    }
+    if (state.draft?.garment === garment) {
+      state.lastIntent = 'unchanged';
+      state.message = garmentLabel(garment) + ' already selected.';
+      return state;
+    }
+    remember(state);
+    state.draft = { ...(state.draft ?? blankDraft()), garment, measurements: {} };
+    state.pendingConfirmation = false;
+    state.message = garmentLabel(garment) + ' selected. Speak the measurements.';
+    log(state, 'draft', {fields: ['garment']}, context);
+    return state;
+  }
   const basis = parseBasis(commandWords);
   if (basis) {
     const target = state.draft ?? (selected(state) ? draftFromOrder(selected(state)) : null);
@@ -970,22 +1071,40 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   // one field. Unqualified deltas can also refer to the last single change.
   const lastChange = state.lastIntent === 'draft' && state.draft ? state.audit.at(-1)?.detail?.change : null;
   let replacement = null;
-  let found = markers(text);
-  if (unsupportedMeasurementScope(text)) {
-    return refuse(state, 'Please give only kurta length, chest, waist, shoulder width or sleeve length. Nothing was changed.');
+  const active = state.draft ?? selected(state);
+  const explicit = garmentMentions(text);
+  const garment = explicit[0]?.key ?? garmentOf(active);
+  const permitted = fieldsFor(garment);
+  const fieldNames = () => permitted.map(f => f.label.toLowerCase()).join(', ');
+  if (unsupportedMeasurementScope(text, garment)) {
+    return refuse(state, 'For ' + garmentLabel(garment) + ' give ' + fieldNames() + '. Nothing was changed.');
   }
+  let found = markers(text, garment);
+  // “New sari for Ravi, sari ki lambai 216” and “pant length 40” on
+  // an existing pants order refer to the same garment, not a second one.
+  for (const item of explicit.slice().reverse()) {
+    const field = found.find(f => f.index >= item.end);
+    if (!field || !/^(?:ki|ka|ke|की|का|के)?$/u.test(text.slice(item.end, field.index).trim())) continue;
+    const beginning = trimClause(text.slice(0, item.index));
+    if (!beginning && !active && field.index > item.end) {
+      text = item.label + ', ' + text.slice(field.index);
+    } else if ((active?.garment === item.key && !beginning) || item.index > explicit[0].index) {
+      text = text.slice(0, item.index) + text.slice(field.index);
+    }
+  }
+  if (explicit.length) found = markers(text, garment);
   const corrected = !pendingField && !pendingAdjustment && found.at(-1)?.end === text.length
-    ? valueFirstList(text, found) : foldCorrections(text, found);
+    ? valueFirstList(text, found, garment) : foldCorrections(text, found);
   if (corrected !== text) {
     text = corrected;
-    found = markers(text);
+    found = markers(text, garment);
   }
   // “Actually, sleeve a quarter shorter” and its Hindi equivalent must use
   // the original sleeve, even when the recognizer splits the two phrases.
   if (lastChange && found.length === 1 && found[0].key === lastChange.key &&
       /^(?:actually|no|i mean|sorry|सॉरी|नहीं|नहि|nahi|nahin|मतलब)$/u.test(trimClause(text.slice(0, found[0].index)))) {
     const revised = parseSingleMeasurement(trimClause(text.slice(found[0].end)).replace(correctionFiller, ''),
-      lastChange.before, undefined, lastChange.direction);
+      lastChange.before, undefined, lastChange.direction, maxInches(garment,lastChange.key));
     if (revised.error) {
       state.pendingField = lastChange.key;
       state.pendingCheck = { key: lastChange.key, before: state.draft.measurements[lastChange.key], proposed: null };
@@ -993,14 +1112,14 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     }
     replacement = { ...lastChange, direction: revised.direction };
     text = lastChange.key + ' ' + revised.value;
-    found = markers(text);
+    found = markers(text, garment);
   }
   if (pendingAdjustment && found.length === 1 && found[0].index === 0 && found[0].end === text.length && found[0].key !== 'dueDate') {
     text += ` ${pendingAdjustment}`;
   } else if (!found.length && (state.draft || selected(state))) {
     const answer = text.match(/^(?:actually|no|i mean|sorry|सॉरी|नहीं|नहि|nahi|nahin|मतलब)[,\s]+(.+)$/u);
     if (answer && lastChange) {
-      const corrected = parseSingleMeasurement(answer[1].replace(correctionFiller, ''), lastChange.before, undefined, lastChange.direction);
+      const corrected = parseSingleMeasurement(answer[1].replace(correctionFiller, ''), lastChange.before, undefined, lastChange.direction, maxInches(garment,lastChange.key));
       if (corrected.error) {
         state.pendingField = lastChange.key;
         return refuse(state, `${corrected.error} Say the final ${lastChange.key} in inches.`);
@@ -1008,21 +1127,25 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
       replacement = { ...lastChange, direction: corrected.direction };
       text = `${lastChange.key} ${corrected.value}`;
     } else {
-      const value = parseSingleMeasurement(text, undefined);
+      const value = parseSingleMeasurement(text, undefined, undefined, 0, maxInches(garment,pendingField));
       if (pendingField && (!value.error || value.direction)) text = `${pendingField} ${text}`;
       else if (value.direction && lastChange) text = `${lastChange.key} ${text}`;
       else if (value.direction) {
         state.pendingAdjustment = text;
-        return refuse(state, 'Which measurement should change? Say length, chest, waist, shoulder or sleeve.');
+        return refuse(state, 'Which measurement should change? Say ' + fieldNames() + '.');
       }
     }
-    found = markers(text);
+    found = markers(text, garment);
   }
-  if (found.some(marker => marker.key === 'sleeve' || marker.key === 'shoulder')
+  if (found.some(marker => ['sleeve','shoulder','inseam','thigh','knee','bottom','armhole'].includes(marker.key))
     && /\b(?:left|right|baaya|daaya|baaye|daaye|baayan|daayan)\b|(?:^|\s)(?:बायाँ|बायां|बायें|बाएं|बायीं|बाईं|बाया|दायाँ|दायां|दायें|दाएं|दायीं|दाईं|दाया|दाहिना|दाहिनी)(?:\s|$)/u.test(text)) {
-    return refuse(state, 'This kurta template has one sleeve and one shoulder value, not separate left/right measurements. Please state one shared value, or keep an asymmetry note; nothing was changed.');
+    return refuse(state, 'This ' + garmentLabel(garment).toLowerCase() + ' template uses one shared value for left/right measurements. Keep differences in a note. Nothing was changed.');
   }
-  const head = parseHead(found.length ? beforeLabel(text.slice(0, found[0].index)) : text);
+  // When the garment also prefixes a field label (“new sari drop 42”),
+  // retain it in the header as well as in the compound measurement.
+  let cut = found[0]?.index;
+  if ((cut > 0 || !active) && explicit[0] && explicit[0].index === cut && found[0].end > explicit[0].end) cut = explicit[0].end;
+  const head = parseHead(found.length ? beforeLabel(text.slice(0, cut)) : text);
   if (head.error) return refuse(state, head.error);
   const fillingFor=state.draft?.customer || (!state.draft && selected(state)?.customer);
   if (!head.newOrder && head.customer && fillingFor && context.source!=='controls' &&
@@ -1033,10 +1156,22 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
     return refuse(state, 'Please say a separate direction for each measurement.');
   }
   if (!found.length && !head.newOrder && head.customer === undefined) return refuse(state, 'No supported action was found. Please say a field and an exact measurement.');
-  if (head.newOrder && state.draft) return refuse(state, 'An unconfirmed draft is already open. Save it or say “discard draft” before starting another.');
-  let candidate = head.newOrder ? blankDraft() : state.draft ? clone(state.draft) : selected(state) ? draftFromOrder(selected(state)) : null;
+  const current = state.draft;
+  if (head.newOrder && current && (current.orderId || current.copiedFrom || current.notes || current.dueDate ||
+    (current.basis && current.basis !== 'unspecified') || Object.keys(current.measurements).length ||
+    (head.customer && current.customer && normalize(head.customer) !== normalize(current.customer)))) {
+    return refuse(state, 'An unconfirmed draft is already open. Save it or say “discard draft” before starting another.');
+  }
+  const candidate = head.newOrder ? blankDraft(head.garment ?? current?.garment) :
+    current ? clone(current) : selected(state) ? draftFromOrder(selected(state)) : null;
   if (!candidate) return refuse(state, 'Start a job first: “new kurta for Ravi”. No measurements were changed.');
-  if (head.customer !== undefined) candidate.customer = head.customer;
+  if (candidate.garment !== garment && (explicit.length || found.some(m => m.key !== 'dueDate'))) {
+    return refuse(state, 'Name one garment and its measurements at a time. No measurements were changed.');
+  }
+  if (head.customer !== undefined) candidate.customer = head.customer || current?.customer || '';
+  if (found.some(m => m.key !== 'dueDate' && !fieldsFor(candidate).some(f => f.key === m.key))) {
+    return refuse(state, 'Check the measurement labels for ' + garmentLabel(candidate) + '. Nothing was changed.');
+  }
   const problems = [];
   const updates = [];
   const seen = new Set();
@@ -1056,7 +1191,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
       else { candidate.dueDate = parsed.value; updates.push('due date'); }
     } else {
       const before = candidate.measurements[marker.key];
-      const parsed = parseMeasurement(clause, before, head.delta);
+      const parsed = parseMeasurement(clause, before, head.delta, maxInches(candidate, marker.key));
       if (parsed.error) {
         if (found.length === 1 && !head.newOrder) {
           state.pendingField = marker.key;
@@ -1064,7 +1199,7 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
             state.pendingCheck = { key: marker.key, before, proposed: null };
           }
         }
-        const label = FIELDS.find(field => field.key === marker.key).label;
+        const label = fieldsFor(candidate).find(field => field.key === marker.key).label;
         problems.push(`${label}: ${parsed.error}${state.pendingField ? ` Say the final ${marker.key} in inches.` : ''}`);
       } else {
         if (!check && !restated && largeChange(before, parsed.value)) {
@@ -1091,8 +1226,9 @@ export function processCommand(inputState, input, { now, source = 'text' } = {})
   if (head.newOrder) state.selectedOrderId = null;
   state.pendingConfirmation = false;
   const missing = missingFields(candidate);
-  const change = updates.length ? `${updates.map(field => field === 'due date' ? `Due ${candidate.dueDate || 'not set'}` : `${field} ${prettyNumber(candidate.measurements[field])}`).join(' · ')}.` : '';
-  state.message = `${head.newOrder ? `New kurta draft${candidate.customer ? ` for ${candidate.customer}` : ''}.` : `Draft updated${candidate.orderId ? ` for version ${candidate.baseVersion + 1}` : ''}.`} ${change} ${missing.length ? `Still needed: ${missing.join(', ')}.` : 'Say “read back”, then “confirm” to save.'}`.replace(/\s+/g, ' ').trim();
+  const labelFor = key => fieldsFor(candidate).find(f => f.key === key).label.toLowerCase();
+  const change = updates.length ? `${updates.map(field => field === 'due date' ? `Due ${candidate.dueDate || 'not set'}` : `${labelFor(field)} ${prettyNumber(candidate.measurements[field])}`).join(' · ')}.` : '';
+  state.message = `${head.newOrder ? `New ${garmentLabel(candidate).toLowerCase()} draft${candidate.customer ? ` for ${candidate.customer}` : ''}.` : `Draft updated${candidate.orderId ? ` for version ${candidate.baseVersion + 1}` : ''}.`} ${change} ${missing.length ? `Still needed: ${missing.join(', ')}.` : 'Say “read back”, then “confirm” to save.'}`.replace(/\s+/g, ' ').trim();
   log(state, 'draft', { fields: updates, newOrder: !!head.newOrder, ...(changeDetail ? { change: changeDetail } : {}),
     ...(restated ? { restated: restated.key } : {}) }, context);
   return state;

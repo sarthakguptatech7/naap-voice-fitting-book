@@ -1,4 +1,4 @@
-import { FIELDS } from './core.mjs';
+import { fieldsFor, garmentLabel } from './garments.mjs';
 
 export function displayNumber(value) {
   if (!Number.isFinite(value)) return '—';
@@ -10,7 +10,7 @@ export function displayNumber(value) {
 export function basisName(item, language) {
   const hi = language === 'hi';
   if (item.basis === 'body') return hi ? 'शरीर का नाप' : 'Body measurements';
-  if (item.basis === 'finished') return hi ? 'तैयार कुर्ते का नाप' : 'Finished kurta measurements';
+  if (item.basis === 'finished') return hi ? (item.garment==='kurta'?'तैयार कुर्ते का नाप':'तैयार पोशाक का नाप') : 'Finished '+garmentLabel(item).toLowerCase()+' measurements';
   return hi ? 'नाप का प्रकार तय नहीं' : 'Measurement type unspecified';
 }
 
@@ -28,7 +28,7 @@ export function referenceFit(item, orders) {
 
 export function differences(item, original) {
   if (!original) return [];
-  return FIELDS.filter(f => original.measurements[f.key] !== item.measurements[f.key]).map(f => ({
+  return fieldsFor(item).filter(f => original.measurements[f.key] !== item.measurements[f.key]).map(f => ({
     field:f, from:original.measurements[f.key], to:item.measurements[f.key]
   }));
 }
@@ -44,12 +44,13 @@ function spoken(value, hi) {
 export function describeFit(item, original, language) {
   const hi = language === 'hi';
   const measure = field => hi ? field.hi : field.label;
-  const fields = FIELDS.map(field => measure(field) + ' ' + spoken(item.measurements[field.key],hi));
+  const fields = fieldsFor(item).map(field => measure(field) + ' ' + spoken(item.measurements[field.key],hi));
   const unit = hi ? 'इंच' : 'inches';
   const pieces = [item.customer || (hi ? 'नाम बाकी' : 'Name missing')];
   if (item.id) pieces.push(item.id + (hi ? ' संस्करण ' : ' version ') + item.version);
   else if (item.orderId) pieces.push((hi ? 'बदलाव ' : 'Alter ') + item.orderId);
-  else pieces.push(hi ? 'नया कुर्ता' : 'New kurta');
+  else if(item.garment==='kurta') pieces.push(hi ? 'नया कुर्ता' : 'New kurta');
+  if(item.garment!=='kurta'||item.id||item.orderId) pieces.push(garmentLabel(item,hi));
   if (original) {
     pieces.push((hi ? 'पिछली पर्ची ' : 'From ') + original.orderId + (hi ? ' संस्करण ' : ' version ') + original.version);
     for (const {field,from,to} of differences(item, original)) {
@@ -68,9 +69,9 @@ export function shareText(order, language, practice = false) {
   const lines = [
     practice || order.demo ? (hi ? 'अभ्यास की पर्ची' : 'PRACTICE SLIP') : '',
     'Naap · ' + order.id + ' · v' + order.version,
-    order.customer + (hi ? ' · कुर्ता' : ' · Kurta'),
+    order.customer + ' · ' + garmentLabel(order,hi),
     basisName(order,language) + (hi ? ' · इंच' : ' · inches'),
-    ...FIELDS.map(field => (hi ? field.hi : field.label) + '  ' + displayNumber(order.measurements[field.key]) + '″'),
+    ...fieldsFor(order).map(field => (hi ? field.hi : field.label) + '  ' + displayNumber(order.measurements[field.key]) + '″'),
     order.notes && (hi ? 'नोट · ' : 'Note · ') + order.notes,
     order.dueDate && (hi ? 'देने की तारीख · ' : 'Due · ') + order.dueDate,
     (hi ? 'पुष्टि · ' : 'Confirmed · ') + new Intl.DateTimeFormat(hi?'hi-IN':'en-IN',{
