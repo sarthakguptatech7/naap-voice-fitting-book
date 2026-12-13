@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const target=path.join(root,'dist');
 const read=name=>readFile(path.join(root,name),'utf8');
-const [backend,worker,names]=await Promise.all([
-  read('speech-api.mjs'),read('worker/index.mjs'),readdir(path.join(root,'public'))
+const [backend,interpret,worker,names]=await Promise.all([
+  read('speech-api.mjs'),read('interpret-api.mjs'),read('worker/index.mjs'),readdir(path.join(root,'public'))
 ]);
 const types={
   '.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8',
@@ -27,7 +27,7 @@ const manifest=path.join(root,'.openai/hosting.json');
 const output=path.join(target,'server/index.js');
 // Public GitHub clones have no site identity. The worker has the same code there.
 await Promise.all([
-  writeFile(output,backend+'\nconst ASSETS='+JSON.stringify(assets)+';\n'+worker),
+  writeFile(output,backend+'\n'+interpret+'\nconst ASSETS='+JSON.stringify(assets)+';\n'+worker),
   cp(manifest,path.join(target,'.openai/hosting.json')).catch(e=>{if(e.code!=='ENOENT')throw e;})
 ]);
 const {default:built}=await import(new URL('../dist/server/index.js',import.meta.url));
@@ -41,4 +41,5 @@ assert.equal(clip.status,206);
 assert.equal(await clip.text(),'ftyp');
 assert.deepEqual(await api.json(),{available:false});
 assert.equal(privateFile.status,404);
+assert.equal((await built.fetch(new Request('https://naap.local/api/interpret',{method:'POST',headers:{origin:'https://naap.local'}}),{})).status,503);
 console.log('Verified Worker, public files, demo range, and keyless operation.');
