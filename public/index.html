@@ -51,9 +51,11 @@
         <h2 id="voice-heading" data-i18n="voiceHeading">A fitting, out loud.</h2>
         <p class="bench-description" data-i18n="voiceIntro">Say a name, then the measurements in Hindi or English. One short instruction at a time.</p>
         <div class="voice-language-row"><label for="speech-language" data-i18n="listeningIn">Listen in</label><select id="speech-language"><option value="en-IN">English · India</option><option value="hi-IN">हिन्दी · भारत</option></select></div>
+        <div id="provider-controls" hidden></div>
         <button id="mic-button" class="mic-button" type="button" aria-pressed="false"><span class="mic-icon-wrap"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="10" y="3" width="8" height="14" rx="4" stroke="currentColor" stroke-width="1.7"/><path d="M6.5 12.5v1a7.5 7.5 0 0 0 15 0v-1M14 21v4m-4 0h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="recording-dot" aria-hidden="true"></span></span><span><strong id="mic-label" data-i18n="startSession">Start voice session</strong><span id="mic-detail" data-i18n="micDetail">Keep talking. We’ll listen between replies.</span></span></button>
         <div class="mic-status-line"><span id="mic-state-dot" class="mic-state-dot"></span><span id="mic-status" role="status" data-i18n="micReady">Microphone is off</span></div>
         <p class="voice-error" id="voice-error" hidden role="alert"></p>
+        <button id="speech-fallback" type="button" hidden></button>
         <div class="transcript-box"><span class="mini-label" data-i18n="heardLabel">WHAT I HEARD</span><p id="last-transcript" class="empty-transcript" data-i18n="transcriptPlaceholder">Your words will appear here.</p><p id="interim-transcript" class="interim-transcript" aria-hidden="true" hidden></p><span id="transcript-source" class="transcript-source" hidden></span></div>
         <label class="readback-setting"><input id="auto-readback" type="checkbox" checked><span data-i18n="spokenReplies">Read changes back to me</span><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m3 7 4 0 4-3v12l-4-3H3V7Zm11-1c2 2 2 6 0 8m2-10c4 3 4 9 0 12" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg></label>
         <p class="voice-reply" id="voice-reply" hidden></p>
@@ -64,7 +66,7 @@
           <button id="help-commands" type="button" data-i18n="allPhrases">Guide</button></div>
           <p id="coach-text"></p><p id="coach-note"></p>
         </section>
-        <div class="voice-footnote"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.5 13 4v4c0 3-5 6-5 6s-5-3-5-6V4l5-2.5Z" stroke="currentColor"/><path d="m5.5 7.5 1.7 1.7 3.3-3.4" stroke="currentColor" stroke-linecap="round"/></svg><span data-i18n="voicePrivacy">Audio isn’t saved by Naap. Your browser’s speech service may need internet.</span></div>
+        <div class="voice-footnote" id="browser-privacy"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.5 13 4v4c0 3-5 6-5 6s-5-3-5-6V4l5-2.5Z" stroke="currentColor"/><path d="m5.5 7.5 1.7 1.7 3.3-3.4" stroke="currentColor" stroke-linecap="round"/></svg><span data-i18n="voicePrivacy">Audio isn’t saved by Naap. Your browser’s speech service may need internet.</span></div>
       </aside>
 
       <section class="fitting-sheet" aria-labelledby="sheet-heading">

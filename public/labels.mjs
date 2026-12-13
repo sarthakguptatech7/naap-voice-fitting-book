@@ -1,4 +1,9 @@
 const labels = {
+  transcribing:['Sarvam is transcribing… Mic paused','Sarvam आवाज़ लिख रहा है… माइक रुका है'],
+  checkingSpeech:['Checking your words… Mic paused','निर्देश जाँच रहे हैं… माइक रुका है'],
+  sarvamFailed:['Sarvam couldn’t transcribe that clip. Start the mic to say it again, or type below.','Sarvam आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],
+  voicePrivacy:['Your browser handles speech and readback. It may use an online service. Naap saves no audio.','ब्राउज़र आवाज़ पहचानता है और जवाब सुनाता है। वह ऑनलाइन सेवा इस्तेमाल कर सकता है। Naap ऑडियो सेव नहीं करता।'],
+  aboutVoiceText:['When you use Sarvam, Naap sends short microphone clips to Sarvam for transcription. Browser speech recognition may also use an online service. Naap saves no audio. Your browser reads replies aloud. Wispr Flow and keyboard entries appear as text.','Sarvam चुनने पर Naap आवाज़ की छोटी क्लिप लिखने के लिए Sarvam को भेजता है। ब्राउज़र भी आवाज़ पहचानने के लिए ऑनलाइन सेवा ले सकता है। Naap ऑडियो सेव नहीं करता। जवाब ब्राउज़र सुनाता है। Wispr Flow और कीबोर्ड से लिखे निर्देश टेक्स्ट की तरह दिखते हैं।'],
   tryTask:['Timed fitting','समय लेकर अभ्यास'],
   taskExplain:['Choose the change for a second kurta based on Ravi’s slip N001. Keep the original and the other four measurements intact. Timing starts when you press Start and ends at the first confirmed save.','रवि की पर्ची N001 से दूसरा कुर्ता बनाएँ। एक नाप चुनें, बाकी चार और पुरानी पर्ची वही रखें। शुरू करने से पहली पुष्टि तक समय गिना जाएगा।'],
   trialHelp:['The result lists commands by input method. Keyboard dictation counts as text. Reloading ends the exercise.','नतीजे में माइक, टेक्स्ट और बटन के निर्देश अलग दिखेंगे। कीबोर्ड से बोले शब्द टेक्स्ट गिने जाएँगे। पेज फिर खोलने पर अभ्यास समाप्त होगा।'],

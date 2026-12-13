@@ -3,6 +3,7 @@ import { seedPracticeBook } from './check.mjs';
 import { beginTrial, trackTrial } from './trial.mjs';
 import { strings } from './labels.mjs';
 import { speechTurns, explicitRepeat } from './speech.mjs';
+import { speechProvider } from './provider.mjs';
 import { parseBackup, parseStoredBook, assertCanRestore, MAX_BACKUP_BYTES } from './backup.mjs';
 import { referenceFit, differences, describeFit, basisName, shareText, displayNumber } from './slip.mjs';
 import { FIELDS, createInitialState, processCommand } from './core.mjs';
@@ -11,8 +12,12 @@ const practiceRoute = new URLSearchParams(location.search).get('practice') === '
 const STORAGE_KEY = practiceRoute ? 'naap.practice.v1' : 'naap.fitting-book.v1';
 const $ = id => document.getElementById(id);
 const copy = value => JSON.parse(JSON.stringify(value));
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const hasRecognition = typeof SpeechRecognition === 'function';
+const provider = speechProvider({
+  words,
+  onChange() { voiceErrorKey = ''; stopVoice(); },
+  onReady: renderSpeech
+});
+let transcriptProvider = '';
 const hasSynthesis = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
 let trial = null;
 let state = createInitialState();
@@ -348,7 +353,7 @@ function render() {
   renderSpeech();
 }
 function sourceLabel(source) {
-  if (source === 'voice') return t('voiceSource');
+  if (source === 'voice') return t('voiceSource') + ' · ' + provider.name(transcriptProvider);
   if (source === 'text') return t('textSource');
   if (source === 'example') return t('exampleSource');
   if (source === 'fictional-demo') return t('practiceSource');
@@ -391,7 +396,8 @@ function runCommand(text,source='text',{speak=false}={}) {
   if (!command) return false;
   if (crossTabConflict) { customFeedback='crossTab'; render(); return false; }
   if (source!=='voice') {
-    if (turns.pending) state.pendingConfirmation=false;
+    voiceErrorKey='';
+    if (turns.pending || speechStatus==='transcribing') state.pendingConfirmation=false;
     turns.forget();
     if (sessionWanted || speaking) stopVoice();
   }
@@ -409,6 +415,7 @@ function runCommand(text,source='text',{speak=false}={}) {
   try {
     state = processCommand(state,command,{now:new Date(),source});
     latestSource = source;
+    if (source === 'voice') transcriptProvider = provider.id;
     if (state.lastIntent==='confirm' || state.lastIntent==='list') $('search').value='';
     lastChanges={};
     const after=currentItem()?.measurements || {};
@@ -435,16 +442,20 @@ function runCommand(text,source='text',{speak=false}={}) {
 }
 
 function renderSpeech() {
+  const hasRecognition = provider.available;
+  provider.render(voiceErrorKey === 'sarvamFailed');
+  $('browser-privacy').hidden = provider.enabled;
   const active=sessionWanted;
   $('voice-reply').hidden = !active && !['trailing','repeated'].includes(customFeedback);
   $('voice-reply').textContent = feedbackMessage();
   $('mic-button').classList.toggle('is-active',active);
   $('mic-button').classList.toggle('is-speaking',speaking);
+  $('mic-button').classList.toggle('is-listening',speechStatus === 'listening');
   $('mic-button').setAttribute('aria-pressed',String(active));
   $('mic-button').disabled = !hasRecognition || crossTabConflict;
   $('mic-label').textContent = t(!hasRecognition?'voiceUnavailable':active?'stopSession':'startSession');
   $('mic-detail').textContent = t(!hasRecognition?'useText':speaking?'replyDetail':active?'stopDetail':'micDetail');
-  const labelKey = !hasRecognition ? 'unsupported' : speechStatus==='listening'?'listening':speechStatus==='starting'?'starting':speechStatus==='speaking'?'speaking':speechStatus==='restarting'?'restarting':'micReady';
+  const labelKey = !hasRecognition ? 'unsupported' : speechStatus === 'idle' ? 'micReady' : speechStatus;
   $('mic-status').textContent=t(labelKey);
   $('mic-state-dot').className=`mic-state-dot ${voiceErrorKey?'error':speechStatus==='listening'?'listening':speaking?'speaking':''}`;
   $('voice-error').hidden=!voiceErrorKey;
@@ -452,37 +463,44 @@ function renderSpeech() {
 }
 function restartListening(delay=350) {
   clearTimeout(restartTimer);
-  if (!sessionWanted || speaking || !hasRecognition) return;
+  if (!sessionWanted || speaking || !provider.available) return;
   speechStatus='restarting';
   renderSpeech();
   restartTimer=setTimeout(()=>{ if(sessionWanted && !speaking && !listening && !starting) beginListening(); },delay);
 }
 function beginListening() {
-  if(!hasRecognition || !sessionWanted || speaking || listening || starting) return;
+  if(!provider.available || !sessionWanted || speaking || recognition || listening || starting) return;
   voiceErrorKey='';
   starting=true;
   speechStatus='starting';
   renderSpeech();
   let instance;
-  try {instance=new SpeechRecognition();}
-  catch { micFailure('micService');return; }
+  const serviceError = provider.sarvam ? 'sarvamFailed' : 'micService';
+  try {instance=provider.create();}
+  catch { micFailure(serviceError);return; }
   recognition=instance;
   instance.lang=preferences.speechLanguage;
   instance.continuous=true;
   instance.interimResults=true;
   instance.maxAlternatives=1;
+  const watch = (ms) => {
+    clearTimeout(startWatch);
+    startWatch=setTimeout(()=>{if(instance===recognition) micFailure(serviceError);}, ms);
+  };
   instance.onstart=()=>{
     if(instance!==recognition || !sessionWanted || speaking){try{instance.abort();}catch{}return;}
+    clearTimeout(startWatch);
+    if(provider.sarvam) watch(32000);
     starting=false;listening=true;speechStatus='listening';renderSpeech();
   };
   turns.begin();
   gotInput=false;
-  clearTimeout(startWatch);
-  startWatch=setTimeout(()=>{
-    if(instance===recognition && starting) {
-      micFailure('micService');
-    }
-  },15000);
+  watch(15000);
+  if(provider.sarvam) instance.onspeechend=()=>{
+    if(instance!==recognition || !sessionWanted || speaking) return;
+    watch(18000);
+    listening=false;speechStatus='transcribing';renderSpeech();
+  };
   instance.onspeechstart=()=>{ if(instance===recognition) turns.speaking(); };
   instance.onresult=event=>{
     if(instance!==recognition || !sessionWanted || speaking) return;
@@ -494,9 +512,9 @@ function beginListening() {
   instance.onerror=event=>{
     if(instance!==recognition || event.error==='aborted' || speaking) return;
     starting=false;listening=false;
-    if(event.error==='no-speech' && sessionWanted && silenceRestarts<1) {silenceRestarts++;return;}
+    if(event.error==='no-speech' && !provider.sarvam && sessionWanted && silenceRestarts<1) {silenceRestarts++;return;}
     const errors={'not-allowed':'micBlocked','service-not-allowed':'micBlocked','audio-capture':'micMissing','network':'micNetwork','no-speech':'micSilent','language-not-supported':'micLanguage'};
-    micFailure(errors[event.error] || 'micService');
+    micFailure(event.error==='sarvam-failed' ? 'sarvamFailed' : errors[event.error] || serviceError);
   };
   instance.onend=()=>{
     if(instance!==recognition) return;
@@ -505,12 +523,12 @@ function beginListening() {
     if(!gotInput && ++emptyStarts>=3){
       micFailure('idleSpeech');return;
     }
-    turns.end();
+    turns.end(provider.sarvam);
     if(sessionWanted && !speaking && !turns.pending) restartListening();
-    else if(!speaking) {speechStatus='idle';renderSpeech();}
+    else if(!speaking) {speechStatus=turns.pending?'checkingSpeech':'idle';renderSpeech();}
   };
   try{instance.start();}catch{
-    micFailure('micService');
+    micFailure(serviceError);
   }
 }
 function micFailure(key){
@@ -523,15 +541,16 @@ function micFailure(key){
 }
 function stopVoice({cancelSpeech=true}={}) {
   sessionWanted=false;listening=false;starting=false;
-  const cancelledReview=turns.pending && state.pendingConfirmation;
+  const cancelledReview=(turns.pending || speechStatus==='transcribing') && state.pendingConfirmation;
   if (cancelledReview) {
     state.pendingConfirmation=false;
     customFeedback='reviewFirst';
   }
   clearTimeout(startWatch); turns.cancel();
   clearTimeout(restartTimer);
-  try{recognition?.abort();}catch{}
+  const previous=recognition;
   recognition=null;
+  try{previous?.abort();}catch{}
   if(cancelSpeech){
     speechEpoch++;clearTimeout(speechTimer);speaking=false;
     if(hasSynthesis) speechSynthesis.cancel();
@@ -547,8 +566,10 @@ function say(text) {
   const epoch=speechEpoch;
   clearTimeout(restartTimer);clearTimeout(speechTimer);
   speaking=true;speechStatus='speaking';
-  try{recognition?.abort();}catch{}
+  clearTimeout(startWatch);
+  const previous=recognition;
   recognition=null;listening=false;starting=false;
+  try{previous?.abort();}catch{}
   speechSynthesis.cancel();
   const utterance=new SpeechSynthesisUtterance(text);
   utterance.lang=preferences.language==='hi'?'hi-IN':'en-IN';
@@ -719,7 +740,8 @@ if (practiceRoute && !savedRaw && !storageProblem) {
 makeMeasurementRows();
 translateInterface();
 render();
-if(!hasRecognition) $('command-details').open=true;
+provider.probe();
+if(!provider.available) $('command-details').open=true;
 
 $('lang-en').addEventListener('click',()=>changeLanguage('en'));
 $('lang-hi').addEventListener('click',()=>changeLanguage('hi'));

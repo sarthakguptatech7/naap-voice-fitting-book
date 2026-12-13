@@ -2,6 +2,7 @@ import { FIELDS } from './core.mjs';
 import { exampleCheck,readCheck,startCheck,checkTurn,summary,latest,inches,observationText,codeFor } from './check.mjs';
 import { qrTile } from './pass.mjs';
 import { readerVoice } from './reader-voice.mjs';
+import { speechProvider } from './provider.mjs';
 
 const params=new URLSearchParams(location.search),demo=params.get('check')==='demo';
 const $=id=>document.getElementById(id);
@@ -32,8 +33,9 @@ function openReader(){
   '<main><div class="head"><div><p class="eyebrow" id="slip"></p><h1 id="title"></h1><p id="subtitle"></p></div><button id="showqr"></button></div>'+
   '<div class="work"><section class="desk"><div class="lead"><div><p class="eyebrow" id="action"></p><h2 id="field"></h2><p id="method"></p></div><div id="drawing" aria-hidden="true"></div></div>'+
   '<div id="verdict" aria-live="polite" role="status"></div><div id="choices"></div>'+
+  '<div id="provider-controls" hidden></div>'+
   '<div class="voice"><button id="mic" class="primary"></button><button id="speak"></button><span id="status" role="status"></span></div>'+
-  '<p id="warning" role="alert"></p><p id="partial"></p>'+
+  '<p id="warning" role="alert"></p><button type="button" id="speech-fallback" hidden></button><p id="partial"></p>'+
   '<form id="entry"><label id="label" for="answer"></label><div><input id="answer" maxlength="160" autocomplete="off" enterkeyhint="send"><button class="primary" id="send" type="submit"></button></div></form>'+
   '<p id="heard"></p></section>'+
   '<aside><p class="eyebrow" id="ledger"></p><h2 id="score"></h2><div id="rows"></div><div id="counts"></div><div id="returns"></div><div id="trail"></div></aside></div>'+
@@ -47,7 +49,14 @@ function openReader(){
     sleeve:demo?['Measure shoulder seam to cuff. For a practice reading, try 22½ inches.','कंधे की सिलाई से कफ़ तक। अभ्यास में साढ़े बाईस इंच बोलें।']:
       ['Use the same start and end points as the tailor.','दर्ज़ी के बताए शुरू और अंत के बिंदुओं से नापें।']
   };
+  let transcriptProvider='';
+  const provider=speechProvider({
+    words:w,
+    onChange(){voice.stop();failure='';render();},
+    onReady(){if(status==='unsupported')status='idle';render();}
+  });
   const voice=readerVoice({
+    provider,
     lang:()=>hi?'hi-IN':'en-IN',
     onTurn:text=>accept(text,'voice'),
     onPartial:text=>{$('partial').textContent=text;},
@@ -61,10 +70,12 @@ function openReader(){
   function paintStatus(){
     const map={
       idle:['Mic off','माइक बंद'],listening:['Listening…','सुन रहे हैं…'],starting:['Starting…','शुरू हो रहा है…'],
-      speaking:['Reading back…','सुना रहे हैं…'],unsupported:['Use the text field below','नीचे लिखकर जाँचें']
+      transcribing:['Sarvam is transcribing… Mic paused','Sarvam आवाज़ लिख रहा है… माइक रुका है'],
+      checking:['Checking your words… Mic paused','निर्देश जाँच रहे हैं… माइक रुका है'],
+      speaking:['Reading back… Mic paused','सुना रहे हैं… माइक रुका है'],unsupported:['Use the text field below','नीचे लिखकर जाँचें']
     };
     $('status').textContent=w(...(map[status]||map.idle));
-    $('mic').textContent=['listening','starting'].includes(status)||status==='speaking'?w('Stop','रोकें'):w('Start mic','माइक शुरू करें');
+    $('mic').textContent=voice.active()||status==='speaking'?w('Stop','रोकें'):w('Start mic','माइक शुरू करें');
     $('mic').classList.toggle('hot',status==='listening');
   }
   const voiceMsg=q=>String(q/4);
@@ -85,6 +96,7 @@ function openReader(){
     if(/^(stop|stop listening|माइक बंद|रुको)[.।!]*$/iu.test(text.trim())){voice.stop();return '';}
     failure='';
     s=checkTurn(s,text,mode);
+    if(mode==='voice')transcriptProvider=provider.id;
     $('answer').value='';
     render();
     return talk();
@@ -138,12 +150,14 @@ function openReader(){
     $('field').textContent=label(s.key);
     $('method').textContent=w(...content[s.key]);
     draw();paintResult();paintStatus();
+    provider.render(failure==='sarvam-failed');
     $('mic').disabled=!voice.available;
     $('mic').hidden=!voice.available;
     if(!voice.available)$('status').textContent=w('Mic unsupported here. Use text.','इस ब्राउज़र में माइक उपलब्ध नहीं है। नीचे लिखें।');
     $('speak').textContent=w('Read aloud','सुनें');
     $('speak').hidden=!window.speechSynthesis;
     const issues={
+      'sarvam-failed':['Sarvam couldn’t transcribe that clip. Start the mic to say it again, or type below.','Sarvam आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],
       denied:['Microphone blocked. Allow it in site settings or use the text field.','माइक की अनुमति दें या नीचे लिखें।'],
       silent:['No speech heard. Restart the mic or use text.','आवाज़ नहीं मिली। माइक फिर चलाएँ या लिखें।'],
       incomplete:['Incomplete audio. Repeat the full reading.','आवाज़ अधूरी रही। पूरा नाप फिर बोलें।'],
@@ -157,7 +171,8 @@ function openReader(){
     $('answer').placeholder=w('Tape reading in inches','फीते का नाप इंच में');
     $('send').textContent=w('Enter','भेजें');
     const source=k=>({voice:w('Mic','माइक'),text:w('Text','लिखा'),button:w('Button','बटन')})[k];
-    $('heard').textContent=s.last?source(s.mode)+' · '+s.last:'';
+    const origin=s.mode==='voice'?source(s.mode)+' · '+provider.name(transcriptProvider):source(s.mode);
+    $('heard').textContent=s.last?origin+' · '+s.last:'';
     const report=summary(s);
     $('ledger').textContent=w('Latest confirmed readings','पक्के किए हुए नाप');
     $('score').textContent=(5-report.missing)+w(' of 5 checked',' / 5 जाँचे')+(report.differences?' · '+report.differences+w(' different',' अलग'):'');
@@ -179,7 +194,7 @@ function openReader(){
       for(const row of s.seen.slice(-15).reverse())$('trail').append(log('p',observationText(row,hi)+(row.echo?' · '+w('matches ','मिला ')+idText(check.source):''),'record'));
     }
     $('limits').textContent=w('Check the same landmarks and width convention as the tailor. An exact number alone cannot establish fit.','दर्ज़ी के बताए बिंदुओं और चौड़ाई के हिसाब से नापें। सिर्फ अंक मिलना अच्छी फिट की गारंटी नहीं है।');
-    $('privacy').textContent=w('Session only. Copy a return code before leaving. Speech may use an external provider. Share links only with the worker.','पेज छोड़ने से पहले कोड कॉपी करें। आवाज़ का प्रसंस्करण बाहर हो सकता है। लिंक केवल कारीगर को दें।');
+    $('privacy').textContent=w('Session only. Copy a return code before leaving. Naap saves no audio. Browser speech may use an online service. Share links only with the worker.','पेज छोड़ने से पहले कोड कॉपी करें। Naap ऑडियो सेव नहीं करता। ब्राउज़र आवाज़ पहचानने के लिए ऑनलाइन सेवा ले सकता है। लिंक केवल कारीगर को दें।');
   }
   function popup(title,body){
     voice.stop();
@@ -211,7 +226,7 @@ function openReader(){
     popup(w('Scan to start a fresh check','नई जाँच के लिए स्कैन करें'),[qrTile(safe.href,w('Check link','जाँच लिंक')),tip]);
   };
   $('close').onclick=()=>$('pop').close();
-  $('mic').onclick=()=>{if(voice.active()||status==='speaking')voice.stop();else{failure='';$('warning').textContent='';voice.start();}};
+  $('mic').onclick=()=>{if(voice.active()||status==='speaking')voice.stop();else{failure='';$('warning').textContent='';provider.render(false);voice.start();}};
   $('speak').onclick=()=>voice.say(talk());
   $('lang').onclick=()=>{voice.stop();hi=!hi;render();};
   $('entry').onsubmit=e=>{e.preventDefault();accept($('answer').value,'text');};
@@ -219,5 +234,6 @@ function openReader(){
   window.addEventListener('pagehide',()=>voice.stop());
   window.addEventListener('hashchange',()=>location.reload());
   render();
+  provider.probe();
   if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }

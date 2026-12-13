@@ -25,7 +25,7 @@ export function speechTurns({ onTurn, onPreview, onIncomplete, delay = 1150,
       onIncomplete();
     },8000);
   }
-  function arm() {
+  function arm(closedClip = false) {
     disarm();
     if(partial || waiting) { watchIncomplete(); return; }
     if (!parts.length) return;
@@ -44,7 +44,7 @@ export function speechTurns({ onTurn, onPreview, onIncomplete, delay = 1150,
       const turn = { id, text, suspect, sequence: ++serial };
       if (!suspect) lastTurn = {fingerprint, stream:first};
       onTurn(turn);
-    },delay);
+    },closedClip ? 0 : delay);
   }
   return {
     begin() { stream++; seen = new Set(); },
@@ -69,11 +69,11 @@ export function speechTurns({ onTurn, onPreview, onIncomplete, delay = 1150,
       onPreview([...parts.map(p => p.text),partial].join(' ').trim());
       arm();
     },
-    end() {
+    end(closedClip = false) {
       if (partial || waiting) {
         reset();
         onIncomplete();
-      } else if (parts.length) arm();
+      } else if (parts.length) arm(closedClip);
     },
     get pending() { return Boolean(parts.length || partial || waiting); },
     // Abandon partial input when a physical control takes over or audio fails.

@@ -200,3 +200,11 @@ button,.button,.language-switch button,.book-toolbar .button,.sheet-actions .but
 .pass-panel .pass-response p{margin:7px 0}
 .pass-panel>span:empty,.pass-panel .pass-response:empty{display:none}
 @media (max-width:640px){#try-check{display:flex;margin:0;justify-content:flex-start}.practice-notice{flex-wrap:wrap}#practice-check{padding:9px 0}.saved-actions button{flex:1 1 130px}}
+
+/* The red recording indicator follows capture, not the longer hands-free session. */
+.mic-button:not(.is-listening) .recording-dot{display:none}
+.voice-language-row select{width:min(11rem,65%)}
+#provider-controls .voice-language-row{margin:0}
+#provider-note{margin:8px 0 14px;font-size:.84rem;line-height:1.45;color:#d4e2d8}
+#speech-fallback{display:block;margin:0 0 14px;padding:8px 13px;min-height:44px;border:1px solid #a6bfb0;border-radius:5px;background:transparent;color:#f4d58b;font-size:.95rem}
+#speech-fallback:hover{background:#214b40}

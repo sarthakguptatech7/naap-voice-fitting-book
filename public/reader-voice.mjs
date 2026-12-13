@@ -3,13 +3,13 @@ import { speechTurns, explicitRepeat } from './speech.mjs';
 // One microphone stream per turn. Retire the stream *before* audio playback
 // so the spoken invitation to confirm can never be its own confirmation.
 // The optional runtime makes recognition, playback and clocks testable.
-export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, runtime = globalThis) {
+export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang, provider }, runtime = globalThis) {
   const Recognition = runtime.SpeechRecognition || runtime.webkitSpeechRecognition;
-  const available = typeof Recognition === 'function';
+  const available = () => provider ? provider.available : typeof Recognition === 'function';
   const schedule = (fn, ms) => runtime.setTimeout(fn, ms);
   const cancel = id => runtime.clearTimeout(id);
-  const quiet = () => onStatus(available ? 'idle' : 'unsupported');
-  let active = false, mic = null, reply = null, restart, watchdog;
+  const quiet = () => onStatus(available() ? 'idle' : 'unsupported');
+  let active = false, mic = null, reply = null, restart, watchdog, uploading = false;
   let epoch = 0;
 
   const turns = speechTurns({
@@ -31,6 +31,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, ru
     ++epoch;
     cancel(restart);
     cancel(watchdog);
+    uploading = false;
     const oldMic = mic;
     mic = null;
     if (oldMic) { try { oldMic.abort(); } catch {} }
@@ -59,21 +60,32 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, ru
   function listen() {
     if (!active || mic || reply) return;
     try {
-      const input = new Recognition();
+      const input = provider ? provider.create() : new Recognition();
       mic = input;
       turns.begin();
       input.lang = lang();
       input.continuous = true;
       input.interimResults = true;
       input.maxAlternatives = 1;
-      watchdog = schedule(() => { if (mic === input) fail('other'); }, 15000);
+      const watch = (ms, reason) => {
+        cancel(watchdog);
+        watchdog = schedule(() => { if (mic === input) fail(reason); }, ms);
+      };
+      watch(15000, provider?.sarvam ? 'sarvam-failed' : 'other');
       input.onstart = () => {
         if (mic !== input) return;
         cancel(watchdog);
-        watchdog = schedule(() => {
+        if (provider?.sarvam) watch(32000, 'sarvam-failed');
+        else watchdog = schedule(() => {
           if (mic === input) fail(turns.pending ? 'incomplete' : 'silent');
         }, 25000);
         onStatus('listening');
+      };
+      if (provider?.sarvam) input.onspeechend = () => {
+        if (mic !== input) return;
+        watch(18000, 'sarvam-failed');
+        uploading = true;
+        onStatus('transcribing');
       };
       input.onspeechstart = () => { if (mic === input) turns.speaking(); };
       input.onresult = event => {
@@ -85,6 +97,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, ru
         if (mic !== input) return;
         const code = event.error;
         if (code === 'not-allowed' || code === 'service-not-allowed') fail('denied');
+        else if (code === 'sarvam-failed') fail('sarvam-failed');
         else if (code === 'network') fail('network');
         else if (code === 'no-speech') fail(turns.pending ? 'incomplete' : 'silent');
         else fail('other');
@@ -96,7 +109,8 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, ru
         if (!turns.pending) { fail('silent'); return; }
         // A final-only turn is still delivered after its quiet interval.
         // An unfinished phrase goes through onIncomplete and is dropped.
-        turns.end();
+        onStatus('checking');
+        turns.end(provider?.sarvam);
       };
       input.start();
     } catch (error) {
@@ -137,7 +151,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, ru
 
   function start() {
     if (active) return;
-    if (!available) { quiet(); return; }
+    if (!available()) { quiet(); return; }
     pause();
     turns.forget();
     active = true;
@@ -146,7 +160,7 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, ru
   }
 
   function stop() {
-    const incomplete = turns.pending;
+    const incomplete = turns.pending || uploading;
     active = false;
     pause();
     turns.forget();
@@ -154,5 +168,5 @@ export function readerVoice({ onTurn, onPartial, onStatus, onFailure, lang }, ru
     quiet();
   }
 
-  return { available, active: () => active, start, stop, say };
+  return { get available() { return available(); }, active: () => active, start, stop, say };
 }

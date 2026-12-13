@@ -75,3 +75,10 @@ dialog::backdrop{background:#173b34a8}
 @media(max-width:840px){.work{grid-template-columns:1fr}main,header{max-width:640px}.head{align-items:flex-start;flex-direction:column;gap:8px}.head #showqr{padding:0;min-height:30px;text-decoration:underline;border:none;background:none;text-underline-offset:3px;font-size:.9rem}footer{grid-template-columns:1fr;gap:8px}}
 @media(max-width:540px){.desk,aside{padding:16px}header{min-height:58px;gap:10px}#tag{display:none}.head{margin:15px 0}.head h1{font-size:1.95rem}#subtitle,#method{font-size:.9rem}#drawing{width:88px}#field{font-size:2rem}#verdict{padding:12px}#verdict strong{font-size:1.55rem}.nums>div{padding:0 7px}.nums small{font-size:.78rem}#verdict .nums b{font-size:1.45rem}button{padding:9px 12px}.eyebrow{letter-spacing:.065em}#status{font-size:.8rem}.row{gap:7px}.work{gap:14px}#lang{padding:3px 8px}}
 
+
+#provider-controls{margin:14px 0 0}
+.voice-language-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:.92rem;font-weight:600}
+#speech-provider{width:min(11rem,65%);min-height:44px;padding:6px 12px;border:1px solid #a4b7a9;border-radius:7px;background:white;color:var(--ink);font:inherit;font-weight:400;font-size:1rem}
+#speech-provider:focus-visible{outline:3px solid #b37c29;outline-offset:2px}
+#provider-note{margin:6px 0 0;color:var(--quiet);font-size:.875rem}
+#speech-fallback{border-color:var(--ink)}
