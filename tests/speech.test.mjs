@@ -85,3 +85,28 @@ test('a speech start with no final result expires the pending change without app
   assert.equal(h.mic.pending,false);
   assert.deepEqual(h.turns,[]);
 });
+
+test('stale and empty results cannot submit a command while a correction is starting',()=>{
+  for(const extra of [[],['~  '],['  ']]) {
+    const h=harness();
+    h.emit('sleeve 22');
+    h.mic.speaking();
+    h.emit('sleeve 22',...extra);
+    h.tick();
+    assert.deepEqual(h.turns,[]);
+    assert.equal(h.mic.pending,true);
+    h.emit('sleeve 22','actually 23');
+    h.tick();
+    assert.deepEqual(h.turns.map(t=>t.text),['sleeve 22 actually 23']);
+  }
+});
+
+test('withdrawing an interim correction cannot turn its prefix into a final command',()=>{
+  const h=harness();
+  h.emit('waist 30','~no');
+  h.emit('waist 30');
+  h.mic.end();
+  h.tick();
+  assert.equal(h.interrupted,1);
+  assert.deepEqual(h.turns,[]);
+});

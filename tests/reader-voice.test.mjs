@@ -12,6 +12,7 @@ function setup({ mic = true, speech = true, sarvam = false } = {}) {
   };
   if (mic) runtime.webkitSpeechRecognition = class {
     start() { inputs.push(this); this.onstart(); }
+    stop() { this.sends = (this.sends || 0) + 1; this.onspeechend(); }
     abort() { this.aborted = true; this.onerror({ error: 'aborted' }); this.onend(); }
     send(text, isFinal = true) {
       this.onresult({ results: [Object.assign([{ transcript: text }], { isFinal })] });
@@ -25,7 +26,7 @@ function setup({ mic = true, speech = true, sarvam = false } = {}) {
     };
   }
   const audio = readerVoice({
-    provider: sarvam ? {available:true, sarvam:true, create:()=>new runtime.webkitSpeechRecognition()} : undefined,
+    provider: sarvam ? {available:true, sarvam:true, create:()=>new runtime.webkitSpeechRecognition(), close:()=>runtime.closed=true} : undefined,
     lang: () => language,
     onTurn(text) { calls.push(text); return 'Read ' + text; },
     onStatus: key => statuses.push(key),
@@ -43,7 +44,7 @@ function setup({ mic = true, speech = true, sarvam = false } = {}) {
     }
     now = end;
   }
-  return { audio, tick, inputs, calls, errors, statuses, interim, replies, hindi() { language = 'hi-IN'; } };
+  return { audio, tick, runtime, inputs, calls, errors, statuses, interim, replies, hindi() { language = 'hi-IN'; } };
 }
 
 test('reader keeps the microphone closed during readback and requires a separate confirmation', () => {
@@ -186,4 +187,59 @@ test('a cancelled Sarvam upload cannot confirm a stale measurement',()=>{
   h.tick(35000);
   assert.deepEqual(h.errors,['incomplete']);
   assert.deepEqual(h.calls,[]);
+});
+
+test('send now completes one turn, ignores double taps and keeps the next mic available', () => {
+  const h = setup({sarvam:true});
+  h.audio.start();
+  const first = h.inputs[0];
+  h.tick(24000);
+  h.audio.send();
+  h.audio.send();
+  assert.equal(first.sends, 1);
+  assert.equal(h.statuses.at(-1), 'transcribing');
+  h.tick(21000);
+  first.send('आस्तीन सवा बाईस');
+  first.onend();
+  h.tick(1);
+  h.audio.send();
+  assert.deepEqual(h.calls, ['आस्तीन सवा बाईस']);
+  assert.equal(h.runtime.closed, undefined);
+  h.replies[0].onend();
+  h.tick(350);
+  assert.equal(h.statuses.at(-1), 'listening');
+  assert.equal(h.inputs.length, 2);
+  h.audio.stop();
+  assert.equal(h.runtime.closed, true);
+  assert.equal(h.inputs[1].aborted, true);
+  assert.deepEqual(h.errors, []);
+});
+
+test('native browser activity at the old timeout gets time for the final words', () => {
+  const h = setup();
+  h.audio.start();
+  h.tick(24700);
+  h.inputs[0].send('twenty two', false);
+  h.tick(600);
+  h.inputs[0].send('twenty two and a quarter');
+  h.tick(1500);
+  assert.deepEqual(h.calls, ['twenty two and a quarter']);
+  assert.deepEqual(h.errors, []);
+});
+
+test('a stalled or oversized recording terminates cleanly without applying late speech', () => {
+  for (const reason of ['too-long','limit','sarvam-failed']) {
+    const h = setup({sarvam:true});
+    h.audio.start();
+    if (reason === 'sarvam-failed') {
+      h.audio.send();
+      h.tick(25000);
+    } else h.inputs[0].onerror({error:reason});
+    h.inputs[0].send('Confirm');
+    h.tick(50000);
+    assert.equal(h.audio.active(), false);
+    assert.equal(h.runtime.closed, true);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.errors, [reason]);
+  }
 });

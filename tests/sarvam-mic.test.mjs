@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SarvamRecognition, supportsSarvam } from '../public/sarvam-mic.mjs';
+import { SarvamRecognition, supportsSarvam, createSarvamSession } from '../public/sarvam-mic.mjs';
 import { speechTurns } from '../public/speech.mjs';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const result = (transcript = 'सवा बाईस', status = 200) => ({ status, json: async () => ({ transcript }) });
 
-function setup({ rate = 48000, worklet = true, permission, reply = () => result() } = {}) {
+function setup({ rate = 48000, worklet = true, permission, reply = () => result(), addModule = async () => {} } = {}) {
   const calls = [], events = [], timers = new Map();
   const track = { stop() { this.stopped = true; } };
   const stream = { getTracks: () => [track] };
@@ -18,7 +18,7 @@ function setup({ rate = 48000, worklet = true, permission, reply = () => result(
   const env = {
     navigator: { mediaDevices: { getUserMedia: () => permission ? permission(stream) : Promise.resolve(stream) } },
     AudioContext: class {
-      audioWorklet = worklet && { async addModule() {} };
+      audioWorklet = worklet && { addModule };
       sampleRate = rate;
       async resume() {}
       async close() {}
@@ -43,14 +43,17 @@ function setup({ rate = 48000, worklet = true, permission, reply = () => result(
   mic.onresult = event => events.push(event);
   mic.onend = () => events.push('end');
   mic.onerror = event => events.push(event.error);
-  function feed(ms, volume = .06, noise = false) {
+  function feed(ms, volume = .06, noise = false, hum = 0) {
     const data = new Float32Array(rate * ms / 1000);
     for (let i = 0; i < data.length; i++) {
-      data[i] = volume * (noise ? (i % 2 ? -1 : 1) : Math.sin(i * 400 * Math.PI / rate));
+      // A varying envelope for speech and a constant 150 Hz baseline for a fan.
+      const t = i * 2 * Math.PI / rate;
+      const voice = (.78 + .22 * Math.cos(10 * t)) * Math.sin(200 * t);
+      data[i] = volume * (noise ? (i % 2 ? -1 : 1) : voice) + hum * Math.SQRT2 * Math.sin(150 * t);
     }
     for (let i = 0; i < data.length && !track.stopped; i += 1024) {
       const block = data.subarray(i, i + 1024);
-      if (worklet) node.port.onmessage({data: block});
+      if (node.port) node.port.onmessage({data: block});
       else node.onaudioprocess({inputBuffer: {getChannelData: () => block}});
     }
   }
@@ -69,11 +72,12 @@ for (const [rate, worklet] of [[48000, true], [44100, false]]) {
     await h.start();
     h.feed(1000, .001);
     h.feed(300);
-    h.feed(600, 0);
+    h.feed(1100, 0);
     h.feed(400);
-    h.feed(840, 0);
+    h.feed(1280, 0);
     assert.equal(h.calls.length, 0);
     h.feed(20, 0);
+    assert.equal(h.calls.length, 1);
     h.mic.stop();
     await settle();
     assert.equal(h.calls.length, 1);
@@ -92,7 +96,7 @@ for (const [rate, worklet] of [[48000, true], [44100, false]]) {
     assert.equal(wav.readUInt32LE(24), 16000);
     assert.equal(wav.readUInt16LE(34), 16);
     assert.equal(wav.readUInt32LE(40), wav.length - 44);
-    assert.equal(wav.length, 44 + (300 + 300 + 600 + 400 + 860) * 32);
+    assert.equal(wav.length, 44 + (300 + 300 + 1100 + 400 + 240) * 32);
     assert.ok(wav.readInt16LE(44 + 300 * 32 + 40) > 1800);
     const final = Object.assign([{ transcript: 'सवा बाईस' }], { isFinal: true });
     assert.deepEqual(h.events, ['start', 'upload', { resultIndex: 0, results: [final] }, 'end']);
@@ -138,6 +142,7 @@ test('permission denied, missing microphone, interrupted recording and silence r
   assert.equal(h.calls.length, 0);
   const silent = setup();
   await silent.start();
+  assert.equal([...silent.timers.values()][0].ms, 25000);
   silent.expire();
   assert.deepEqual(silent.events, ['start', 'no-speech', 'end']);
   assert.equal(silent.track.stopped, true);
@@ -148,15 +153,25 @@ test('continuous sound, static and tiny clicks never upload a partial command', 
     const h = setup();
     await h.start();
     h.feed(ms, .05, noise);
-    h.feed(1000, 0);
-    assert.deepEqual(h.events, ['start', 'no-speech', 'end']);
+    h.feed(1400, 0);
+    if (h.timers.size) h.expire();
+    assert.deepEqual(h.events, ['start', ms > 12000 ? 'too-long' : 'no-speech', 'end']);
     assert.equal(h.track.stopped, true);
     assert.equal(h.calls.length, 0);
   }
 });
 
-test('quota, bad payloads and network failures never turn into commands', async () => {
-  for (const reply of [() => result('confirm', 429), () => result('confirm', 503), () => result(22),
+test('quota exhaustion is distinct from other server failures', async () => {
+  const h = setup({reply: () => result('confirm', 429)});
+  await h.start();
+  h.feed(500);
+  h.mic.stop();
+  await settle();
+  assert.deepEqual(h.events, ['start', 'upload', 'limit', 'end']);
+});
+
+test('bad payloads and network failures never turn into commands', async () => {
+  for (const reply of [() => result('confirm', 503), () => result(22),
     () => ({status: 200, json: () => ({error: 'invalid', transcript: 'confirm'})}),
     () => { throw new TypeError('offline'); }]) {
     const h = setup({reply});
@@ -166,6 +181,129 @@ test('quota, bad payloads and network failures never turn into commands', async 
     await settle();
     assert.deepEqual(h.events, ['start', 'upload', 'sarvam-failed', 'end']);
   }
+});
+
+test('a steady fan never starts a command, and quiet and noisy voices both reach a natural end', async () => {
+  for (const [hum, volume] of [[.012, .07], [0, .007]]) {
+    const h = setup({rate: 16000}), voice = [], levels = [];
+    h.mic.onvoicechange = active => voice.push(active);
+    h.mic.onlevel = value => levels.push(value);
+    await h.start();
+    h.feed(14000, 0, false, hum);
+    assert.deepEqual(voice, []);
+    assert.equal(h.calls.length, 0);
+    assert.equal([...h.timers.values()][0].ms, 25000);
+    h.feed(500, volume, false, hum);
+    assert.deepEqual(voice, [true]);
+    assert.ok(levels.length > 50 && levels.length <= 145);
+    assert.ok(levels.every(level => level >= 0 && level <= 1));
+    assert.ok(levels.at(-1) > levels[0]);
+    h.feed(1500, 0, false, hum);
+    await settle();
+    assert.deepEqual(voice, [true, false]);
+    assert.equal(levels.at(-1), 0);
+    assert.equal(h.calls.length, 1);
+    assert.ok(h.calls[0].body.byteLength < 44 + 2 * 32000);
+  }
+});
+
+test('manual mode keeps long pauses and sends once on stop, while abort discards', async () => {
+  for (const submit of [true, false]) {
+    const h = setup(), voice = [];
+    h.mic.manual = true;
+    h.mic.onvoicechange = active => voice.push(active);
+    await h.start();
+    h.feed(400);
+    h.feed(3600, 0);
+    h.feed(500);
+    assert.deepEqual(voice, [true]);
+    assert.equal(h.calls.length, 0);
+    if (submit) { h.mic.stop(); h.mic.stop(); }
+    else h.mic.abort();
+    await settle();
+    assert.deepEqual(voice, [true, false]);
+    assert.equal(h.calls.length, Number(submit));
+    if (submit) assert.equal(h.calls[0].body.byteLength, 44 + 4500 * 32);
+    assert.equal(h.track.stopped, true);
+    assert.equal(h.timers.size, 0);
+  }
+});
+
+test('manual mode discards unsubmitted audio after 12 seconds, including quiet', async () => {
+  const h = setup({rate: 16000});
+  h.mic.manual = true;
+  await h.start();
+  h.feed(500);
+  assert.equal([...h.timers.values()][0].ms, 12000);
+  h.feed(11500, 0);
+  assert.deepEqual(h.events, ['start', 'too-long', 'end']);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.track.stopped, true);
+});
+
+test('an automatic turn close to 12 seconds can finish without uploading more than the WAV limit', async () => {
+  const h = setup({rate: 16000});
+  await h.start();
+  h.feed(1000, .001);
+  h.feed(11900);
+  h.feed(1300, 0);
+  await settle();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].body.byteLength, 44 + 12000 * 32);
+});
+
+test('worklet module rejection uses the older audio path in the same turn', async () => {
+  const h = setup({addModule: async () => { throw new DOMException('unsupported', 'AbortError'); }});
+  await h.start();
+  h.feed(400);
+  h.mic.stop();
+  await settle();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].released, true);
+  assert.equal(h.events.at(-1), 'end');
+});
+
+test('a session reuses its unlocked audio context, releasing each track between turns', async () => {
+  let contexts = 0, modules = 0, closed = 0;
+  const h = setup({addModule: async () => { modules++; }});
+  h.env.AudioContext = class extends h.env.AudioContext {
+    constructor() { super(); contexts++; }
+    async resume() {
+      if (contexts > 1) throw new DOMException('Requires a tap', 'NotAllowedError');
+      this.state = 'running';
+    }
+    async close() { closed++; }
+  };
+  const session = createSarvamSession(h.env);
+  for (let i = 1; i <= 2; i++) {
+    h.track.stopped = false;
+    const mic = session.create();
+    mic.start();
+    await settle();
+    h.feed(400);
+    mic.stop();
+    await settle();
+    assert.equal(h.calls.length, i);
+    assert.equal(h.track.stopped, true);
+    assert.equal(closed, 0);
+  }
+  assert.equal(contexts, 1);
+  assert.equal(modules, 1);
+  session.close();
+  session.close();
+  assert.equal(closed, 1);
+  assert.equal(h.timers.size, 0);
+});
+
+test('a suspended audio context times out and releases the granted mic', async () => {
+  const h = setup();
+  h.env.AudioContext.prototype.resume = () => new Promise(() => {});
+  await h.start();
+  assert.equal([...h.timers.values()][0].ms, 14000);
+  h.expire();
+  assert.deepEqual(h.events, ['audio-capture', 'end']);
+  assert.equal(h.track.stopped, true);
+  assert.equal(h.calls.length, 0);
 });
 
 test('abort while permission is pending closes a late stream without a result', async () => {
@@ -186,7 +324,8 @@ test('late transcripts are discarded on cancellation or upload timeout', async (
     const h = setup({reply: () => new Promise(resolve => { finish = resolve; })});
     await h.start();
     h.feed(300);
-    h.feed(900, 0);
+    h.feed(1300, 0);
+    assert.equal([...h.timers.values()][0].ms, 22000);
     if (abort) h.mic.abort();
     else h.expire();
     assert.equal(h.calls[0].signal.aborted, true);
