@@ -79,17 +79,25 @@ Ravi ka kurta dikhao
 
 Naap records length, chest, waist, shoulder and sleeve in inches. State whether the values describe the body or the finished garment. Where a flat width could be confused with a circumference, record the convention in the note and verify it with the person stitching. The tailor still decides ease, seam allowance, pattern and fit. Review the slip before sharing, copying or printing it.
 
+## Natural dictation
+
+Try a whole fitting in one turn. “रवि के लिए एक नया कुर्ता बनाना है। इसकी लंबाई चालीस इंच, सीना अड़तीस इंच है, कमर छत्तीस, कंधा सत्रह और आस्तीन की लंबाई साढ़े बाईस इंच रखनी है।” Check the readings 40, 38, 36, 17 and 22½. Named fields can arrive in any order. The single word “length” in “sleeve length” belongs to the sleeve. An explicit trailing note such as “note blue buttons” can travel with a fitting. Undo reverts both together.
+
+Common phrases are parsed locally. For harder phrases such as “Meera ke liye kurta silna hai, 40 lambai rakhni hai, 38 seena, 36 kamar, 17 kandha aur saade baais aasteen”, the fitting book can send the current measurement phrase to the server for a second reading. This can include a name or measurements you just said or typed. The server uses Gemini 3.1 Flash Lite through OpenRouter with a fixed structured response. It does not receive the saved book or forward the recording for interpretation. Use fictional data for demos.
+
+The browser checks the proposed columns and every number against the original words. It also runs the normal review and large-change checks. The service cannot save a slip, pick a customer record, or confirm a tape reading. When something is unclear or a service times out, edit the words in Type and press Apply. A plausible speech error can still change a draft. Check the readback before confirming.
+
 ## Choose how to speak
 
 Open the [fitting book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) or the [independent tape check](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo). Open the sliders beside the microphone to change settings. On a configured server and compatible browser, **Voice input** offers **Sarvam** and **Browser** where available. Select the language. Start the mic, wait for **Speak now** or **Listening**, and give one short instruction. Check the transcript and value before confirming. A microphone command shows which provider heard it.
 
-On the Sarvam setting, **After a pause** sends the clip after about 1.3 seconds of quiet. In a noisy room, or if you pause between words, choose **Tap to send** before starting. Watch for the input level and **Voice detected**, then press **Send now** after the last word. Each clip must fit within 12 seconds. **End session** discards an unfinished turn. Wait for **Speak now** before the next command. **Skip readback** cuts a long spoken reply short and returns to listening.
+On the Sarvam setting, **After a pause** sends the clip after about 1.3 seconds of quiet. In a noisy room, or if you pause between words, choose **Tap to send** before starting. Watch for the input level and **Voice detected**, then press **Send now** after the last word. A clip can now run for up to 28 seconds. A cut-off phrase is transcribed for editing before it can be applied. In Tap to send mode the microphone stops at the limit and waits for Send now. **End session** discards an unfinished turn. Wait for **Speak now** before the next command. **Skip readback** cuts a long spoken reply short and returns to listening.
 
 In the practice tape check, try “sleeve twenty two and a half” or “आस्तीन साढ़े बाईस इंच”. Check the pending value of 22½ inches, then say “confirm” or “पक्का” as a separate turn. This should flag the earlier sleeve length. Repeat with 22¼ to match the latest slip.
 
-- **Sarvam** sends one short mono WAV after a pause or a tap to Naap’s same-origin server. The server forwards the clip to [Saaras v4](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview) for Hindi or Indian English with mixed-language output and a short list of tailoring terms. This is one request per utterance. The screen shows when the mic is paused for transcription. Use short commands under 12 seconds. A connection is required.
+- **Sarvam** sends one short mono WAV after a pause or a tap to Naap’s same-origin server. The server forwards the clip to [Saaras v4](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview) for Hindi or Indian English with mixed-language output and a short list of tailoring terms. This is one request per utterance. The screen shows when the mic is paused for transcription. Keep a complete command within 28 seconds. A connection is required.
 - **Browser** uses the Web Speech API. Support varies by device. If a provider fails, select the other one and repeat the command, or enter it as text. Naap does not resubmit recordings. Both modes use browser readback. Wispr Flow dictation goes through the text field.
-- Naap does not save audio. The selected service can process the words you say, including any names spoken aloud. Use fictional examples for a public demonstration. The server receives only the audio clip and language for transcription. The book and order history stay in this browser.
+- Naap does not save audio. The selected service can process the words you say, including any names spoken aloud. Use fictional examples for a public demonstration. The server receives the audio clip and language for transcription. The separate optional text route receives only the current phrase when local interpretation needs help. The book and order history stay in this browser.
 - The hosted demo counts whole seconds rounded up, including attempts sent to the provider, with an aggregate 5,400-second budget and 45 requests per minute. D1 holds one counter row with no speech, transcripts or visitor identifiers. Quota or network errors leave text and browser input available. The local Node server uses the same limits per process. These are app limits, separate from account billing.
 
 ## Run locally
@@ -98,7 +106,9 @@ Use Node.js 22 or later and run `npm start`, or run `docker compose up --build` 
 
 For optional Sarvam input, set `SARVAM_API_KEY` in the server environment. For Node you can also copy `.env.example` to an ignored `.env`, set the key privately and run `node --env-file=.env server.mjs`. For Docker Compose, export the variable in your shell before starting. Restart the server and reload the page. `GET /api/speech` reports whether the server is configured. Only a real audio request verifies that the provider accepts the credentials. Keep keys out of public files, URLs and commits.
 
-The hosted build combines the public files, the narrow transcription route in `speech-api.mjs` and the Worker in `worker/index.mjs`. It expects a server secret named `SARVAM_API_KEY`, a D1 binding named `DB` and the migration under `drizzle/`. A static copy of `public/` can use browser speech and text only.
+For optional phrase interpretation set `OPENROUTER_API_KEY` as a second server secret. It never belongs in the browser. The optional route limits input length, model, output tokens and request duration. The hosted demo allows up to 20 interpretation calls per minute and 350 total across visitors, including failed calls. These are app limits. Provider charges and account limits are separate. A D1 migration keeps only aggregate counts. Without the key the local command engine still works.
+
+The hosted build combines the public files, the bounded routes in `speech-api.mjs` and `interpret-api.mjs` and the Worker in `worker/index.mjs`. It expects a server secret named `SARVAM_API_KEY`, a D1 binding named `DB` and the migrations under `drizzle/`. A static copy of `public/` can use browser speech and text only.
 
 ```sh
 npm test

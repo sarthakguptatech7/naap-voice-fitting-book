@@ -1,8 +1,11 @@
 // Shared by the local Node server and the hosted Worker. No customer records,
 // request logs, stored recordings, or client-controlled provider options.
 const STT_URL = 'https://api.sarvam.ai/speech-to-text';
-const TERMS = ['आस्तीन','कंधा','कुर्ता','सीना','कमर','लंबाई','sleeve','shoulder','kurta'];
-const MAX_BYTES = 44 + 12 * 32000;
+const TERMS = [
+  'आस्तीन','बाजू','कंधा','कुर्ता','सीना','छाती','कमर','लंबाई','इंच',
+  'साढ़े','सवा','पौने','चौथाई','sleeve','shoulder','chest','waist','length','kurta'
+];
+const MAX_BYTES = 44 + 28 * 32000;
 const CAP_SECONDS = 5400; // One shared demo allowance, across all users.
 const PER_MINUTE = 45;
 

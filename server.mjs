@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { Readable } from 'node:stream';
+import { fitApi, fitBudget } from './interpret-api.mjs';
 import { speechApi, localBudget } from './speech-api.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,20 +20,24 @@ const types = {
   '.mp4': 'video/mp4'
 };
 
-export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, send}={}) {
-  const reserve=localBudget();
+export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, send, fitKey=process.env.OPENROUTER_API_KEY, sendFit}={}) {
+  const reserve=localBudget(), fits=fitBudget();
   return http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)');
-    if (req.url.split('?')[0]==='/api/speech') {
+    const route=req.url.split('?')[0];
+    if (route==='/api/speech'||route==='/api/interpret') {
       const controller=new AbortController();
       res.on('close',()=>{if(!res.writableEnded) controller.abort();});
       try {
         const base='http://'+req.headers.host;
         const init={method:req.method,headers:req.headers,signal:controller.signal};
         if(req.method==='POST') { init.body=Readable.toWeb(req); init.duplex='half'; }
-        const answer=await speechApi(new Request(base+req.url,init),{key,send,reserve});
+        const request=new Request(base+req.url,init);
+        const answer=route==='/api/interpret'
+          ? await fitApi(request,{key:fitKey,send:sendFit,reserve:fits})
+          : await speechApi(request,{key,send,reserve});
         res.writeHead(answer.status,Object.fromEntries(answer.headers));
         res.end(await answer.text());
       } catch { res.writeHead(400,{'Cache-Control':'no-store'});res.end(); }
