@@ -69,18 +69,31 @@ Ravi ka kurta dikhao
 
 Naap records length, chest, waist, shoulder and sleeve in inches. State whether the values describe the body or the finished garment. Where a flat width could be confused with a circumference, record the convention in the note and verify it with the person stitching. The tailor still decides ease, seam allowance, pattern and fit. Review the slip before sharing, copying or printing it.
 
+## Choose how to speak
+
+Open the [fitting book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) or the [independent tape check](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo). On a configured server and compatible browser, **Voice input** offers **Sarvam** and **Browser** where available. Select the language, start the mic, wait for Listening and give one instruction. Pause until Naap reads it back. Check the transcript before confirming. A microphone command shows which provider heard it.
+
+- **Sarvam** sends one short mono WAV after a pause to Naap’s same-origin server. The server forwards the clip to [Saaras v4](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview) for Hindi or Indian English with mixed-language output and a short list of tailoring terms. This is one request per utterance. The screen shows when the mic is paused for transcription. Use short commands under 12 seconds. A connection is required.
+- **Browser** uses the Web Speech API. Support varies by device. If a provider fails, select the other one and repeat the command, or enter it as text. Naap does not resubmit recordings. Both modes use browser readback. Wispr Flow dictation goes through the text field.
+- Naap does not save audio. The selected service can process the words you say, including any names spoken aloud. Use fictional examples for a public demonstration. The server receives only the audio clip and language for transcription. The book and order history stay in this browser.
+- The hosted demo counts whole seconds rounded up, including attempts sent to the provider, with an aggregate 5,400-second budget and 45 requests per minute. D1 holds one counter row with no speech, transcripts or visitor identifiers. Quota or network errors leave text and browser input available. The local Node server uses the same limits per process. These are app limits, separate from account billing.
+
 ## Run locally
 
-Use Node.js 22 or later and run `npm start`, or run `docker compose up --build` with Docker running. Open [localhost on port 8080](http://localhost:8080/?practice=1). No application dependencies, API credentials, database or environment file are required. The local and hosted books use separate browser storage.
+Use Node.js 22 or later and run `npm start`, or run `docker compose up --build` with Docker running. Open [localhost on port 8080](http://localhost:8080/?practice=1). Browser recognition and text work without credentials, a database or an environment file. The local and hosted books use separate browser storage.
+
+For optional Sarvam input, set `SARVAM_API_KEY` in the server environment. For Node you can also copy `.env.example` to an ignored `.env`, set the key privately and run `node --env-file=.env server.mjs`. For Docker Compose, export the variable in your shell before starting. Restart the server and reload the page. `GET /api/speech` reports whether the server is configured. Only a real audio request verifies that the provider accepts the credentials. Keep keys out of public files, URLs and commits.
+
+The hosted build combines the public files, the narrow transcription route in `speech-api.mjs` and the Worker in `worker/index.mjs`. It expects a server secret named `SARVAM_API_KEY`, a D1 binding named `DB` and the migration under `drizzle/`. A static copy of `public/` can use browser speech and text only.
 
 ```sh
 npm test
 npm run build
 ```
 
-The 13 December build passed **255 automated tests**. One arithmetic test exhaustively checks 397 possible target values against 397 possible readings on each of five fields, or 788,045 synthetic comparisons. Another checks all 1,985 English decimal field inputs. These are software checks. They do not measure microphone accuracy, correct physical measurement or time saved. In a browser, the text path caught the old sleeve, returned the corrected reading and refused the same code against v2. The cloud browser denied microphone access.
+The 13 December speech build passed **272 automated tests**. The suite uses provider fixtures, audio simulations and a local SQLite budget test. One arithmetic test exhaustively checks 397 possible target values against 397 possible readings on each of five fields, or 788,045 synthetic comparisons. Another checks all 1,985 English decimal field inputs. These are software checks. They do not measure microphone accuracy, correct physical measurement or time saved. In a browser, the text path caught the old sleeve, returned the corrected reading and refused the same code against v2. The cloud browser denied microphone access.
 
-The test suite covers parsing, order history, corrections, simulated speech events, restore validation, the handoff slip, timed tasks and HTTP serving. The build copies the public app into `dist/` for static hosting.
+The test suite covers parsing, order history, corrections, simulated speech events, restore validation, the handoff slip, timed tasks and HTTP serving. The build checks the Worker output, including the keyless route and playback of the original demo.
 
 ## Speech, storage and evidence
 
@@ -88,6 +101,10 @@ The test suite covers parsing, order history, corrections, simulated speech even
 - Wispr Flow or device dictation can enter text in the command field. Naap counts it as text because the app cannot identify which keyboard or dictation tool supplied it.
 - Records and drafts live in this browser on this device. Clearing storage can erase them. Keep JSON backups private. Restore validates a file and offers a preview in an empty book. There is no account, cloud sync or tamper-proof history.
 - The [Round 2 recording](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/demo) and [YouTube copy](https://www.youtube.com/watch?v=czOCOmgl-II) show the earlier text-command workflow with AI narration. Live microphone accuracy, spoken readback on the judging laptop and time saved in real shops still need direct measurement.
+
+## Speech verification notes
+
+An English synthetic sleeve reading and two Hindi readings from a speech synthesizer passed through the live API and reached the correct 22½ or 22¼ review states. Three rougher synthetic Hindi or mixed-language samples returned unsuitable transcripts, which the tape reader refused. This is a small integration check. Validate accents, room noise and end-to-end latency with the actual demonstration microphone. A valid but misheard value can still pass. Keep the separate human confirmation.
 
 ## Explore the project
 

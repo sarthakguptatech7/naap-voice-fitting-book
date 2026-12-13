@@ -1,4 +1,6 @@
 import http from 'node:http';
+import { Readable } from 'node:stream';
+import { speechApi, localBudget } from './speech-api.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,11 +19,25 @@ const types = {
   '.mp4': 'video/mp4'
 };
 
-export function createServer(root = ROOT) {
+export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, send}={}) {
+  const reserve=localBudget();
   return http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)');
+    if (req.url.split('?')[0]==='/api/speech') {
+      const controller=new AbortController();
+      res.on('close',()=>{if(!res.writableEnded) controller.abort();});
+      try {
+        const base='http://'+req.headers.host;
+        const init={method:req.method,headers:req.headers,signal:controller.signal};
+        if(req.method==='POST') { init.body=Readable.toWeb(req); init.duplex='half'; }
+        const answer=await speechApi(new Request(base+req.url,init),{key,send,reserve});
+        res.writeHead(answer.status,Object.fromEntries(answer.headers));
+        res.end(await answer.text());
+      } catch { res.writeHead(400,{'Cache-Control':'no-store'});res.end(); }
+      return;
+    }
     if (!['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(405, { Allow: 'GET, HEAD' }); res.end('Method not allowed'); return;
     }
@@ -56,6 +72,6 @@ export function createServer(root = ROOT) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   createServer().listen(port, host, () => {
-    console.log(`Naap is ready on port ${port}. No API keys are required.`);
+    console.log(`Naap is ready on port ${port}. Browser mode works without a key.`);
   });
 }
