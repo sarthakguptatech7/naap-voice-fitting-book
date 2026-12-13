@@ -66,7 +66,7 @@ The four announced topics carry **25 points each**. Use the opening above, show 
 
 **What did you build beyond speech recognition?**
 
-> The browser gives me words. My code resolves the job, distinguishes a replacement from a relative change, and checks every part of the instruction before applying it. An edit cancels the previous review. A repeat starts a separate job. An alteration keeps the job number and adds a version. You can inspect those decisions in the command engine and try a counterexample.
+> Sarvam or the browser gives me words. My code resolves the job, distinguishes a replacement from a relative change, and checks every part of the instruction before applying it. An edit cancels the previous review. A repeat starts a separate job. An alteration keeps the job number and adds a version. You can inspect those decisions in the command engine and try a counterexample.
 
 **What if the app hears “thirty” when I said “forty”?**
 
@@ -78,11 +78,11 @@ The four announced topics carry **25 points each**. Use the opening above, show 
 
 **What happens if the network fails or the phone is lost?**
 
-> Speech may need the browser’s provider. With the app open I can continue by text and review on screen. The book lives in that browser. A downloaded backup is a separate copy that needs protecting. Clearing the browser or losing the phone can lose work. I’d test recovery and permission to share before relying on it for live orders.
+> Sarvam needs internet and browser speech may also need a connection. With the app open I can continue by text and review on screen. The book lives in that browser. A downloaded backup is a separate copy that needs protecting. Clearing the browser or losing the phone can lose work. I’d test recovery and permission to share before relying on it for live orders.
 
 **Where does Wispr Flow fit?**
 
-> The command field accepts text dictated through Flow. The in-app microphone uses browser recognition. The original walkthrough used labelled text commands and generated narration. I used ChatGPT for coding assistance. I can show which input path is active now.
+> The command field accepts text dictated through Flow. The microphone can use Sarvam for short clips or browser recognition. The browser reads replies aloud. The original walkthrough used labelled text commands and generated narration. I used ChatGPT for coding assistance. I can show which input path is active now.
 
 Describe any actual Flow-assisted development session separately, with the resulting change and check. Keep a proposed trial, a parser test and a completed microphone trial distinct.
 
