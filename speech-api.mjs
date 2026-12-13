@@ -3,7 +3,10 @@
 const STT_URL = 'https://api.sarvam.ai/speech-to-text';
 const TERMS = [
   'आस्तीन','बाजू','कंधा','कुर्ता','सीना','छाती','कमर','लंबाई','इंच',
-  'साढ़े','सवा','पौने','चौथाई','sleeve','shoulder','chest','waist','length','kurta'
+  'साढ़े','सवा','पौने','चौथाई','sleeve','shoulder','chest','waist','length','kurta',
+  'साड़ी','ब्लाउज़','पैंट','कुर्ती','जींस','धोती','टी शर्ट','शर्ट','पल्लू','मोहरी','चौड़ाई','आसन',
+  'साड़ी की लंबाई','लहंगा','घेरा','सलवार','sari','saree','trousers','jeans','pants','blouse','pallu',
+  'inseam','hip','thigh','armhole','rise','width','drop'
 ];
 const MAX_BYTES = 44 + 28 * 32000;
 const CAP_SECONDS = 5400; // One shared demo allowance, across all users.

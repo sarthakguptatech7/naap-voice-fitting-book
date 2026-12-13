@@ -10,11 +10,26 @@ Ravi wants another kurta with the sleeve a quarter inch shorter. The tailor has 
 
 Naap keeps **22½ inches** on the first slip and **22¼** on the new one. A repeat order gets its own number. An alteration to the same garment gets a new version. The tailor can review the difference before either change becomes permanent in the book.
 
+## Choose the garment
+
+Start a new order and select **Garment**, or say **“New sari for Ravi”**. The picker has 50 illustrated templates. Search in English, Hindi or common Roman spellings. Each piece gets its own slip, so a sari and a blouse can have different dates and alteration histories.
+
+| Try saying | What to check |
+| --- | --- |
+| “Ravi ke liye nayi saree” | Ravi, with the sari drawing and length, width, waist, drop and pallu. |
+| “Length 5.5 metres, width 44, waist 32, drop 40, pallu 42” | Fabric length rounds to 216½ inches. Drop is waist to hem. Pallu is measured from the shoulder. |
+| “New jeans for Asha, waist 32, hip 38, inseam 30” | Three values appear in an eight-field jeans draft. The other fields stay empty. |
+| “नई टी शर्ट रवि, लंबाई 27, सीना 38, कंधा 17, आस्तीन 8” | Four measurements and a short-sleeve shirt drawing. |
+
+Use full circumferences where relevant. Agree on the measurement basis with the tailor. Enter lengths in inches using quarter-inch increments. For the total **fabric length** of a sari, dhoti, lungi, mundu, dupatta or shawl, labelled voice or text input can specify metres or yards. The app displays the conversion and stores the nearest quarter inch. The keypad and independent tape check use inches. Draped fabric lengths and flares can reach 400 inches. Other values can reach 100 inches.
+
+Switching a measured draft asks before clearing the old readings. The name, delivery date and notes stay. Undo restores the previous draft. Saved orders, alterations and repeats keep their original garment. The drawings illustrate measurement locations and are independent of the sizes entered.
+
 ## At the counter
 
 - **Morning** — Filter the order book by Overdue, Due today or Ready. The shop calendar uses India time. Delivered work stays searchable.
-- **Returning customer** — Search by name or slip number. Check the old sleeve length and slip ID before pressing **Repeat fit**. **Alter this order** revises the original garment instead. Looking at a saved slip during a fitting leaves the current draft open.
-- **First visit** — Start with a name or a labelled measurement. Choose whether you measured the body or the finished kurta. When Naap asks for the next measurement, answer with the number alone or name another field. For example, after “New kurta for Meera”, give “40”, “38”, “36”, “17” and “साढ़े बाईस” in separate turns. Verify each prompt and review all five before confirming.
+- **Returning customer** — Search by name, garment or slip number. Check the old sleeve length and slip ID before pressing **Repeat fit**. **Alter this order** revises the original garment instead. Looking at a saved slip during a fitting leaves the current draft open.
+- **First visit** — Start with a name or a labelled measurement. Choose whether you measured the body or the finished garment. When Naap asks for the next measurement, answer with the number alone or name another field. For example, after “New kurta for Meera”, give “40”, “38”, “36”, “17” and “साढ़े बाईस” in separate turns. Verify each prompt and review all five before confirming.
 - **Hands on the screen** — Touch a measurement and use the ¼, ½ and ¾ keys. The keypad advances to the next missing field. Use −¼ or +¼ to adjust an existing value. Add cloth details and a promised date.
 - **Pickup** — Mark a finished job ready. Mark it delivered after handover. A confirmed alteration returns a finished garment to work. Reopening and status changes preserve the fit history.
 
@@ -83,7 +98,7 @@ Naap records length, chest, waist, shoulder and sleeve in inches. State whether 
 
 Try a whole fitting in one turn. “रवि के लिए एक नया कुर्ता बनाना है। इसकी लंबाई चालीस इंच, सीना अड़तीस इंच है, कमर छत्तीस, कंधा सत्रह और आस्तीन की लंबाई साढ़े बाईस इंच रखनी है।” Check the readings 40, 38, 36, 17 and 22½. Named fields can arrive in any order. The single word “length” in “sleeve length” belongs to the sleeve. An explicit trailing note such as “note blue buttons” can travel with a fitting. Undo reverts both together.
 
-Common phrases are parsed locally. For harder phrases such as “Meera ke liye kurta silna hai, 40 lambai rakhni hai, 38 seena, 36 kamar, 17 kandha aur saade baais aasteen”, the fitting book can send the current measurement phrase to the server for a second reading. This can include a name or measurements you just said or typed. The server uses Gemini 3.1 Flash Lite through OpenRouter with a fixed structured response. It does not receive the saved book or forward the recording for interpretation. Use fictional data for demos.
+Common phrases are parsed locally. For harder phrases such as “Meera ke liye kurta silna hai, 40 lambai rakhni hai, 38 seena, 36 kamar, 17 kandha aur saade baais aasteen”, the fitting book can send the current measurement phrase and the applicable field names to the server for a second reading. This can include a name or measurements you just said or typed. The server uses Gemini 3.1 Flash Lite through OpenRouter with a fixed structured response. It does not receive the saved book or forward the recording for interpretation. Use fictional data for demos.
 
 The browser checks the proposed columns and every number against the original words. It also runs the normal review and large-change checks. The service cannot save a slip, pick a customer record, or confirm a tape reading. When something is unclear or a service times out, edit the words in Type and press Apply. A plausible speech error can still change a draft. Check the readback before confirming.
 
