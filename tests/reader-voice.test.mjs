@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readerVoice } from '../public/reader-voice.mjs';
 
-function setup({ mic = true, speech = true } = {}) {
+function setup({ mic = true, speech = true, sarvam = false } = {}) {
   const inputs = [], replies = [], calls = [], interim = [], errors = [], statuses = [];
   const timers = new Map();
   let now = 0, id = 0, language = 'en-IN';
@@ -25,6 +25,7 @@ function setup({ mic = true, speech = true } = {}) {
     };
   }
   const audio = readerVoice({
+    provider: sarvam ? {available:true, sarvam:true, create:()=>new runtime.webkitSpeechRecognition()} : undefined,
     lang: () => language,
     onTurn(text) { calls.push(text); return 'Read ' + text; },
     onStatus: key => statuses.push(key),
@@ -159,4 +160,30 @@ test('speech output failure preserves the reading and resumes only the active vo
     assert.equal(h.inputs.length, 2);
     assert.equal(h.audio.active(), false);
   }
+});
+
+test('a Sarvam result after endpoint detection is not delayed a second time',()=>{
+  const h=setup({sarvam:true});
+  h.audio.start();
+  h.tick(23000);
+  h.inputs[0].onspeechend();
+  assert.equal(h.statuses.at(-1),'transcribing');
+  h.tick(10000);
+  h.inputs[0].send('आस्तीन साढ़े बाईस');
+  h.inputs[0].onend();
+  h.tick(1);
+  assert.deepEqual(h.calls,['आस्तीन साढ़े बाईस']);
+  assert.equal(h.replies.length,1);
+  h.audio.stop();
+});
+
+test('a cancelled Sarvam upload cannot confirm a stale measurement',()=>{
+  const h=setup({sarvam:true});
+  h.audio.start();
+  h.inputs[0].onspeechend();
+  h.audio.stop();
+  h.inputs[0].send('confirm');
+  h.tick(35000);
+  assert.deepEqual(h.errors,['incomplete']);
+  assert.deepEqual(h.calls,[]);
 });
