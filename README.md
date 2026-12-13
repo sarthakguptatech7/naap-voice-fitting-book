@@ -10,6 +10,16 @@ Ravi wants another kurta with the sleeve a quarter inch shorter. The tailor has 
 
 Naap keeps **22½ inches** on the first slip and **22¼** on the new one. A repeat order gets its own number. An alteration to the same garment gets a new version. The tailor can review the difference before either change becomes permanent in the book.
 
+## At the counter
+
+- **Morning** — Filter the order book by Overdue, Due today or Ready. The shop calendar uses India time. Delivered work stays searchable.
+- **Returning customer** — Search by name or slip number. Check the old sleeve length and slip ID before pressing **Repeat fit**. **Alter this order** revises the original garment instead. Looking at a saved slip during a fitting leaves the current draft open.
+- **First visit** — Start with a name or a labelled measurement. Choose whether you measured the body or the finished kurta. When Naap asks for the next measurement, answer with the number alone or name another field. For example, after “New kurta for Meera”, give “40”, “38”, “36”, “17” and “साढ़े बाईस” in separate turns. Verify each prompt and review all five before confirming.
+- **Hands on the screen** — Touch a measurement and use the ¼, ½ and ¾ keys. The keypad advances to the next missing field. Use −¼ or +¼ to adjust an existing value. Add cloth details and a promised date.
+- **Pickup** — Mark a finished job ready. Mark it delivered after handover. A confirmed alteration returns a finished garment to work. Reopening and status changes preserve the fit history.
+
+The app supports one open fitting at a time. It keeps the book in the current browser. Use Backup to take a copy. Earlier versions of Naap cannot read the new delivered status.
+
 ## Does the finished kurta match the right slip?
 
 **[Try the blind sleeve check](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo) · [हिन्दी में जाँचें](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo&lang=hi)**
@@ -71,7 +81,7 @@ Naap records length, chest, waist, shoulder and sleeve in inches. State whether 
 
 ## Choose how to speak
 
-Open the [fitting book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) or the [independent tape check](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo). On a configured server and compatible browser, **Voice input** offers **Sarvam** and **Browser** where available. Select the language. Start the mic, wait for **Speak now** or **Listening**, and give one short instruction. Check the transcript and value before confirming. A microphone command shows which provider heard it.
+Open the [fitting book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) or the [independent tape check](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo). Open the sliders beside the microphone to change settings. On a configured server and compatible browser, **Voice input** offers **Sarvam** and **Browser** where available. Select the language. Start the mic, wait for **Speak now** or **Listening**, and give one short instruction. Check the transcript and value before confirming. A microphone command shows which provider heard it.
 
 On the Sarvam setting, **After a pause** sends the clip after about 1.3 seconds of quiet. In a noisy room, or if you pause between words, choose **Tap to send** before starting. Watch for the input level and **Voice detected**, then press **Send now** after the last word. Each clip must fit within 12 seconds. **End session** discards an unfinished turn. Wait for **Speak now** before the next command. **Skip readback** cuts a long spoken reply short and returns to listening.
 
