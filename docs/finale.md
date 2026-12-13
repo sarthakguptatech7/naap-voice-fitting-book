@@ -12,7 +12,7 @@
 
 ## Let the mentor drive
 
-Open the [fictional practice book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1). It has its own local records. Use **Reset samples** to return the practice book to its original two slips. Check the input language and headset. Start the voice session and wait for the listening indicator before each instruction. The quoted request above sets the scene. The commands below show the supported vocabulary.
+Open the [fictional practice book](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?practice=1). It has its own local records. Use **Reset samples** to return the practice book to its original two slips. Check the input language and headset. Start the voice session and wait for the listening indicator before each instruction. The quoted request above sets the scene. The commands below show the supported vocabulary.
 
 | Ask the mentor to try | What to inspect together |
 | --- | --- |
@@ -29,24 +29,17 @@ Open the [fictional practice book](https://naap-fitting-book.sarthakgupta496399.
 
 **If speech fails**, show the last transcript and the draft. Stop listening, check permission, language and input device, then retry once. If necessary, use the visible command field and name the input method. A successful text command only establishes that the parser handled those words. Record the failed voice trial in the [field sheet](field-check.md).
 
-## Where to spend the five hours
+## Live evaluation
 
-The organisers’ 12 December brief gives mentors **50 points for build depth, 20 for live reliability, 15 for the voice flow and 15 for user fit**. Mentors can try the app themselves. The top 15 then face the jury. This is a proposed work plan measured from the start of the sprint. Follow the keynote for final deliverables and deadlines.
+The 13 December finale rules allow four minutes with the evaluating mentor. Reserve two to three minutes for the live order, then let the mentor ask questions. Complete the repeat, show the saved change, and compare the original with the new slip. Use the remaining demo time for the independent sleeve check. The recording is historical material only.
 
-| Elapsed minutes | Work | Leave with |
-| --- | --- | --- |
-| 0–20 | Write down the submission requirements. Open the actual judging device, local copy and hosted copy. Check the headset, Hindi and English, speaker output and a reload. | One working setup and a fallback. |
-| 20–65 | Run the repeat-order challenge with someone else holding the mic. Ask a mentor to break it. Capture exact failures, including any wrong customer, number or version. | A ranked list of reproducible failures. |
-| 65–145 | Fix the highest-risk failure first. Give each fix a regression case. Recheck interruptions, duplicate replies and edits made after review. | A short record of each failing input, fix and retest. |
-| 145–205 | Run the [field checks](field-check.md) in actual room noise. Try denial of microphone access, unavailable speech, a reload and a backup. Inspect what a shared slip reveals. | Observed outcomes split by input method, including misses. |
-| 205–250 | Apply one piece of mentor feedback. Repeat the whole journey with a new name. Run `npm test` and `npm run build`. Open the resulting app on the judging device. | A working version with a reproducible explanation of what changed. |
-| 250–300 | Freeze features. Complete the keynote’s submission steps with time to spare, verify the receipt or links, prepare a clean practice book and rehearse the handoff. | The submitted version ready for another person to use. |
+Practice uses fictional orders. Open Ravi’s N001 and say “Remember this fit as blue Diwali”, then “Confirm”. Say “Repeat Ravi’s preferred kurta”. Show the original 22½-inch sleeve, shorten it by a quarter inch, ask for a readback and confirm separately. The new N003 should show 22¼ inches. On an untouched practice book the original N001 still has 22½. In a separate repeat, try “Chest 48” against Ravi’s 38-inch chest to trigger the recheck.
 
-If time slips, preserve the last working build. Prioritise any wrong saved measurement or silent change to an older order over extra features. Keep real customer records out of the demo.
+The top 15 teams have six minutes each on stage including questions. The final jury scores problem and market, competitive edge and adoption, technical depth and relevance, and risks and challenges equally.
 
 ## If the jury calls
 
-The four announced topics carry **25 points each**. Use the opening above, show both slips, then take the questions in the order the jury asks them. No presentation duration is assumed here.
+The four announced topics carry **25 points each**. Use the opening above, show both slips, then take the questions in the order the jury asks them. Leave time for questions within the six-minute slot.
 
 **Who would use this, and how big could it get?**
 
@@ -66,7 +59,7 @@ The four announced topics carry **25 points each**. Use the opening above, show 
 
 **What did you build beyond speech recognition?**
 
-> Sarvam or the browser gives me words. My code resolves the job, distinguishes a replacement from a relative change, and checks every part of the instruction before applying it. An edit cancels the previous review. A repeat starts a separate job. An alteration keeps the job number and adds a version. You can inspect those decisions in the command engine and try a counterexample.
+> The browser, Sarvam or ElevenLabs turns speech into text. My code resolves the job, distinguishes a replacement from a relative change, and checks every part of the instruction before applying it. An edit cancels the previous review. A repeat starts a separate job. An alteration keeps the job number and adds a version. You can inspect those decisions in the command engine and try a counterexample.
 
 **What if the app hears “thirty” when I said “forty”?**
 
@@ -78,11 +71,11 @@ The four announced topics carry **25 points each**. Use the opening above, show 
 
 **What happens if the network fails or the phone is lost?**
 
-> Sarvam needs internet and browser speech may also need a connection. With the app open I can continue by text and review on screen. The book lives in that browser. A downloaded backup is a separate copy that needs protecting. Clearing the browser or losing the phone can lose work. I’d test recovery and permission to share before relying on it for live orders.
+> Sarvam and ElevenLabs need internet and browser speech may also need a connection. With the app open I can continue by text and review on screen. The book lives in that browser. A downloaded backup is a separate copy that needs protecting. Clearing the browser or losing the phone can lose work. I’d test recovery and permission to share before relying on it for live orders.
 
 **Where does Wispr Flow fit?**
 
-> The command field accepts text dictated through Flow. The microphone can use Sarvam for short clips or browser recognition. The browser reads replies aloud. The original walkthrough used labelled text commands and generated narration. I used ChatGPT for coding assistance. I can show which input path is active now.
+> The command field accepts text dictated through Flow. The microphone can use Sarvam, ElevenLabs or browser recognition. The browser reads replies aloud. The original walkthrough used labelled text commands and generated narration. I used ChatGPT for coding assistance. I can show which input path is active now.
 
 Describe any actual Flow-assisted development session separately, with the resulting change and check. Keep a proposed trial, a parser test and a completed microphone trial distinct.
 
@@ -91,4 +84,4 @@ Describe any actual Flow-assisted development session separately, with the resul
 - [Government of India, Rajya Sabha question 1870, 9 March 2026](https://sansad.in/getFile/annex/270/AU1870_g1Ycir.pdf?source=pqars#page=3), Annexure I(a), page 3, first row under *Successful Registration*. The figure counts scheme registrations. It cannot establish shop count, demand or revenue.
 - [Loomton’s voice beta](https://loomton.com/) and [Juvee’s voice assistant FAQ](https://juvee.in/ai-tailoring-software) describe their own features. No head-to-head performance claim is implied.
 - [Command engine](../public/core.mjs), [browser and storage code](../public/app.mjs), [behaviour checks](../tests/core.test.mjs) and [original build record](build-log.md).
-- MDN explains [browser speech availability and remote processing](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) and [browser storage lifetime](https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API). The [public event page](https://hackos.scaler.com/wispr/) describes the overall theme. The judging weights above come from the 12 December finalist briefing.
+- MDN explains [browser speech availability and remote processing](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) and [browser storage lifetime](https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API). The [public event page](https://hackos.scaler.com/wispr/) describes the overall theme. The judging weights above come from the Hackathon Rules and Regulations for the 13 December finale.
