@@ -4,11 +4,23 @@
 
 Sarthak Gupta · ZwightX AI Labs · Solo finalist, India Runs on Voice · Scaler × Wispr Flow
 
-[Try the practice book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) · [Open your own book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?book=1) · [Finale walkthrough](docs/finale.md) · [Field checks](docs/field-check.md)
+[Try the practice book](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?practice=1) · [Open your own book](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?book=1) · [Finale walkthrough](docs/finale.md) · [Field checks](docs/field-check.md)
 
 Ravi wants another kurta with the sleeve a quarter inch shorter. The tailor has both hands on the tape. Which number should reach the person stitching each garment?
 
 Naap keeps **22½ inches** on the first slip and **22¼** on the new one. A repeat order gets its own number. An alteration to the same garment gets a new version. The tailor can review the difference before either change becomes permanent in the book.
+
+## Remember a customer-approved fit
+
+Open [sample orders](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?practice=1) and reset the samples. The practice book is separate from the shop book. Each quoted instruction is one turn. The typed command box and mic share the same decision logic.
+
+1. Ask “What’s due today?” or “Aaj kya kaam hai?” Ravi’s kurta is due today. “What should I do first?” sorts unfinished jobs by overdue status and due date. “Ready orders ki list batao” finds work waiting for pickup. “Mark N001 ready” asks separately before changing a status.
+2. Open Ravi’s N001. After a try-on, say “Remember this fit as blue Diwali”, then “Confirm”. Only the tailor can record the customer's approval. Naap remembers the exact version of a finished garment. Use Preferred fits to inspect or remove it. An alteration or delivery never approves a new fit on its own.
+3. Say “Repeat Ravi’s preferred kurta”. If a name sounds close or matches several fits, select the right slip and version. A repeat carries no phone, old note or date. Or try “Ravi wala Diwali ka blue kurta dikhao” then “Same fitting rakho, length ek inch badha do, white colour mein”.
+4. Try “Chest 48”. The original chest stays at 38. Reply “38 hi hai”. Try “Sleeve a quarter inch shorter”, “Read back”, then “Confirm”. The new N003 will have a 22¼″ sleeve. Repeat the preferred kurta again and the draft uses 22½″ from N001.
+5. The preferred-fit check can also flag 41″ on a 38″ reference, even if the change happened in small steps. It compares the same garment and measurement basis. A fresh order with the same name can trigger a question but does not automatically inherit a number. The thresholds are heuristics, so confirm every measurement. A dismissed or reloaded session must never authorise a save.
+
+The approval index is kept locally with backups. It is a tailor-entered record, not a digital signature. Search looks at the label and cloth notes using a limited vocabulary of names, colours, fabrics and occasions. No stored customer history is sent to a model for these lookups. Speech transcription still uses the selected speech service. New logic and tests live in `public/shop.mjs`, `public/yaad.mjs`, `public/yaad-search.mjs` and `public/daybook.mjs`.
 
 ## Choose the garment
 
@@ -37,7 +49,7 @@ The app supports one open fitting at a time. It keeps the book in the current br
 
 ## Does the finished kurta match the right slip?
 
-**[Try the blind sleeve check](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo) · [हिन्दी में जाँचें](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo&lang=hi)**
+**[Try the blind sleeve check](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?check=demo) · [हिन्दी में जाँचें](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?check=demo&lang=hi)**
 
 The tailor has two orders for Ravi. A worker has one garment and a measuring tape. The worker reads the tape before the screen reveals the target. Naap compares a finished garment with the exact version of its slip and flags a number that matches the older job. The tailor decides whether the difference matters.
 
@@ -60,7 +72,7 @@ On a repeat with chest 38, try `increase chest 40`. The draft stays at 38 until 
 
 ## Try a fitting
 
-Open the [practice book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1). The two sample customers are fictional. **Reset samples** restores the practice book without touching the separate personal book. Select a language and start listening in a supported browser, or enter one command at a time in the command field.
+Open the [practice book](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?practice=1). The two sample customers are fictional. **Reset samples** restores the practice book without touching the separate personal book. Select a language and start listening in a supported browser, or enter one command at a time in the command field.
 
 | Say or enter | Check |
 | --- | --- |
@@ -96,7 +108,7 @@ Naap records length, chest, waist, shoulder and sleeve in inches. State whether 
 
 ## Try a fitting
 
-The [home page](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/) shows a fictional fitting in Hindi and English. Select a phrase to try the same measurement logic the book uses. The example has no microphone or messaging access and never opens the shop's records.
+The [home page](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/) shows a fictional fitting in Hindi and English. Select a phrase to try the same measurement logic the book uses. The example has no microphone or messaging access and never opens the shop's records.
 
 In a new fitting, say “New kurta for Ravi, chest 38, waist 36, shoulder 17, sleeve 23.” Say “Length only” and wait for the question. Answer “10, 10 only”. The repeated answer fills Length once, leaving the other four values intact. This deliberately short length is a test input. Say “Read back” to check the draft before confirming.
 
@@ -104,7 +116,7 @@ Straightforward replies stay local after transcription. If just one measurement 
 
 ## Optional WhatsApp slips
 
-Use [Connect WhatsApp](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?whatsapp=setup) on a personal computer with Node.js and [wacli](https://wacli.sh). Run the downloaded helper in a private terminal, scan the linked-device QR on your phone and use the new Naap tab. The helper accepts the published Naap origin only. Close it with Ctrl+C and unlink the device in WhatsApp to sign out. The unofficial CLI may sync chat data locally. Automated messaging can lead to account restrictions.
+Use [Connect WhatsApp](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?whatsapp=setup) on a personal computer with Node.js and [wacli](https://wacli.sh). Run the downloaded helper in a private terminal, scan the linked-device QR on your phone and use the new Naap tab. The helper accepts the published Naap origin only. Close it with Ctrl+C and unlink the device in WhatsApp to sign out. The unofficial CLI may sync chat data locally. Automated messaging can lead to account restrictions.
 
 With customer permission, enter their mobile number and check it before confirming. When linked, a new confirmed order sends the whole slip, including notes. Drafts, edits, practice orders, reloaded pages and restored orders never trigger a send. After an uncertain response check the chat before sharing manually. Mobile numbers are included in local backups.
 
@@ -118,14 +130,16 @@ The browser checks the proposed columns and every number against the original wo
 
 ## Choose how to speak
 
-Open the [fitting book](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?practice=1) or the [independent tape check](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/?check=demo). Open the sliders beside the microphone to change settings. On a configured server and compatible browser, **Voice input** offers **Sarvam** and **Browser** where available. Select the language. Start the mic, wait for **Speak now** or **Listening**, and give one short instruction. Check the transcript and value before confirming. A microphone command shows which provider heard it.
+Open the [fitting book](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?practice=1) or the [independent tape check](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/?check=demo). Open the sliders beside the microphone to change settings. On a configured server and compatible browser, **Voice input** offers **Browser**, **Sarvam** and **ElevenLabs** where available. Select the language. Start the mic, wait for **Speak now** or **Listening**, and give one short instruction. Check the transcript and value before confirming. A microphone command shows which provider heard it.
 
-On the Sarvam setting, **After a pause** sends the clip after about 1.3 seconds of quiet. In a noisy room, or if you pause between words, choose **Tap to send** before starting. Watch for the input level and **Voice detected**, then press **Send now** after the last word. A clip can now run for up to 28 seconds. A cut-off phrase is transcribed for editing before it can be applied. In Tap to send mode the microphone stops at the limit and waits for Send now. **End session** discards an unfinished turn. Wait for **Speak now** before the next command. **Skip readback** cuts a long spoken reply short and returns to listening.
+With Sarvam or ElevenLabs, **After a pause** sends the clip after about 1.3 seconds of quiet. In a noisy room, or if you pause between words, choose **Tap to send** before starting. Watch for the input level and **Voice detected**, then press **Send now** after the last word. A clip can now run for up to 28 seconds. A cut-off phrase is transcribed for editing before it can be applied. In Tap to send mode the microphone stops at the limit and waits for Send now. **End session** discards an unfinished turn. Wait for **Speak now** before the next command. **Skip readback** cuts a long spoken reply short and returns to listening.
 
 In the practice tape check, try “sleeve twenty two and a half” or “आस्तीन साढ़े बाईस इंच”. Check the pending value of 22½ inches, then say “confirm” or “पक्का” as a separate turn. This should flag the earlier sleeve length. Repeat with 22¼ to match the latest slip.
 
 - **Sarvam** sends one short mono WAV after a pause or a tap to Naap’s same-origin server. The server forwards the clip to [Saaras v4](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/overview) for Hindi or Indian English with mixed-language output and a short list of tailoring terms. This is one request per utterance. The screen shows when the mic is paused for transcription. Keep a complete command within 28 seconds. A connection is required.
-- **Browser** uses the Web Speech API. Support varies by device. If a provider fails, select the other one and repeat the command, or enter it as text. Naap does not resubmit recordings. Both modes use browser readback. Wispr Flow dictation goes through the text field.
+- **ElevenLabs** uses [Scribe v3](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) with Hindi and English language hints and no audio event tags. Hindi mode asks for spoken number words so the fitting parser can interpret सवा, साढ़े and पौने. English mode asks for digits. The same mic capture, corrections, prompts, readback, verification and confirmation rules apply. The same fixed tailoring vocabulary as Sarvam is sent as repeated keyterms. [ElevenLabs pricing for keyterms](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) adds 20% to the base transcription cost. Names and measurements from the book are never used as hints. Speech recognition and reading replies aloud are separate.
+- **Compare next clip** appears in the practice book when both cloud services are configured and a cloud provider is selected. Opt in before starting the mic. One WAV goes to both services, each billed separately. The selected provider alone can supply a command. The other result is for comparison only, even on failure. Time is measured from upload to receipt of the transcript. The comparison waits for both replies, so turn it off for a normal latency test. No audio or comparison history is kept by Naap.
+- **Browser** uses the Web Speech API. Support varies by device. If a provider fails, select the other one and repeat the command, or enter it as text. Naap does not resubmit recordings. All three modes use browser readback. Wispr Flow dictation goes through the text field.
 - Naap does not save audio. The selected service can process the words you say, including any names spoken aloud. Use fictional examples for a public demonstration. The server receives the audio clip and language for transcription. The separate optional text route receives only the current phrase when local interpretation needs help. The book and order history stay in this browser.
 - The hosted demo counts whole seconds rounded up, including attempts sent to the provider, with an aggregate 5,400-second budget and 45 requests per minute. D1 holds one counter row with no speech, transcripts or visitor identifiers. Quota or network errors leave text and browser input available. The local Node server uses the same limits per process. These are app limits, separate from account billing.
 
@@ -133,11 +147,11 @@ In the practice tape check, try “sleeve twenty two and a half” or “आस�
 
 Use Node.js 22 or later and run `npm start`, or run `docker compose up --build` with Docker running. Open [localhost on port 8080](http://localhost:8080/?practice=1). Browser recognition and text work without credentials, a database or an environment file. The local and hosted books use separate browser storage.
 
-For optional Sarvam input, set `SARVAM_API_KEY` in the server environment. For Node you can also copy `.env.example` to an ignored `.env`, set the key privately and run `node --env-file=.env server.mjs`. For Docker Compose, export the variable in your shell before starting. Restart the server and reload the page. `GET /api/speech` reports whether the server is configured. Only a real audio request verifies that the provider accepts the credentials. Keep keys out of public files, URLs and commits.
+For the cloud options set SARVAM_API_KEY and/or ELEVENLABS_API_KEY in the server environment. For Node you can also copy `.env.example` to an ignored `.env`, set the key privately and run `node --env-file=.env server.mjs`. For Docker Compose, export the variable in your shell before starting. Restart the server and reload the page. `GET /api/speech?provider=all` reports whether the server is configured. Only a real audio request verifies that the provider accepts the credentials. Keep keys out of public files, URLs and commits.
 
-For optional phrase interpretation set `OPENROUTER_API_KEY` as a second server secret. It never belongs in the browser. The optional route limits input length, model, output tokens and request duration. The hosted demo allows up to 20 interpretation calls per minute and 350 total across visitors, including failed calls. These are app limits. Provider charges and account limits are separate. A D1 migration keeps only aggregate counts. Without the key the local command engine still works.
+For optional phrase interpretation set `OPENROUTER_API_KEY` as a separate server secret. It never belongs in the browser. The optional route limits input length, model, output tokens and request duration. The hosted demo allows up to 20 interpretation calls per minute and 350 total across visitors, including failed calls. These are app limits. Provider charges and account limits are separate. A D1 migration keeps only aggregate counts. Without the key the local command engine still works.
 
-The hosted build combines the public files, the bounded routes in `speech-api.mjs` and `interpret-api.mjs` and the Worker in `worker/index.mjs`. It expects a server secret named `SARVAM_API_KEY`, a D1 binding named `DB` and the migrations under `drizzle/`. A static copy of `public/` can use browser speech and text only.
+The hosted build combines the public files, the bounded routes in `speech-api.mjs` and `interpret-api.mjs` and the Worker in `worker/index.mjs`. For both hosted speech services use `ELEVENLABS_API_KEY` and `SARVAM_API_KEY`, a D1 binding named `DB` and the migrations under `drizzle/`. A static copy of `public/` can use browser speech and text only.
 
 ```sh
 npm test
@@ -153,9 +167,15 @@ The test suite covers parsing, order history, corrections, simulated speech even
 - Browser speech recognition needs a compatible browser, microphone permission and HTTPS or localhost. The browser's speech provider may process audio remotely. Spoken readback depends on installed voices. The cached interface does not guarantee offline recognition.
 - Wispr Flow or device dictation can enter text in the command field. Naap counts it as text because the app cannot identify which keyboard or dictation tool supplied it.
 - Records and drafts live in this browser on this device. Clearing storage can erase them. Keep JSON backups private. Restore validates a file and offers a preview in an empty book. There is no account, cloud sync or tamper-proof history.
-- The [Round 2 recording](https://naap-fitting-book.sarthakgupta496399.chatgpt.site/demo) and [YouTube copy](https://www.youtube.com/watch?v=czOCOmgl-II) show the earlier text-command workflow with AI narration. Live microphone accuracy, spoken readback on the judging laptop and time saved in real shops still need direct measurement.
+- The [Round 2 recording](https://naap-voice-lab.sarthakgupta496399.chatgpt.site/demo) and [YouTube copy](https://www.youtube.com/watch?v=czOCOmgl-II) show the earlier text-command workflow with AI narration. Live microphone accuracy, spoken readback on the judging laptop and time saved in real shops still need direct measurement.
 
 ## Speech verification notes
+
+In a small development check, eight synthetic clips were replayed through both hosted services. The first returned transcript produced the expected outcome in six cases with the tuned ElevenLabs setup and five with Sarvam. We checked a full fitting, a request for a preferred kurta, a chest recheck, a relative adjustment and four fractional sleeve readings. Both missed a difficult mixed-language clip and needed help with a customer name. These clips also informed tuning. They cannot establish accuracy on new speakers or in a noisy shop.
+
+The practice book's optional comparison sends the next clip to both services. Only the chosen transcript can affect the order. The second transcript is for inspection, even when the first one fails. Browser recognition remains an independent live test.
+
+### Earlier sleeve tests
 
 An English synthetic sleeve reading and two Hindi readings from a speech synthesizer passed through the live API and reached the correct 22½ or 22¼ review states. Three rougher synthetic Hindi or mixed-language samples returned unsuitable transcripts, which the tape reader refused. This is a small integration check. Validate accents, room noise and end-to-end latency with the actual demonstration microphone. A valid but misheard value can still pass. Keep the separate human confirmation.
 

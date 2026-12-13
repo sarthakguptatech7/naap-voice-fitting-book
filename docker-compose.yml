@@ -3,6 +3,7 @@ services:
     build: .
     environment:
       - SARVAM_API_KEY
+      - ELEVENLABS_API_KEY
       - OPENROUTER_API_KEY
     ports:
       - "8080:8080"

@@ -1,5 +1,6 @@
 // Shared by the local Node server and the hosted Worker. No customer records,
 // request logs, stored recordings, or client-controlled provider options.
+const ELEVEN_URL = 'https://api.elevenlabs.io/v1/speech-to-text';
 const STT_URL = 'https://api.sarvam.ai/speech-to-text';
 const TERMS = [
   'आस्तीन','बाजू','कंधा','कुर्ता','सीना','छाती','कमर','लंबाई','इंच',
@@ -71,12 +72,20 @@ async function readBounded(body) {
   }
 }
 // The public endpoint accepts only same-origin, bounded WAV commands. It
-// cannot act as a general Sarvam proxy, or forward supplied URLs or headers.
-export async function speechApi(request,{key,reserve,send,timeout=12500}) {
+// cannot act as a general speech proxy, or forward supplied URLs or headers.
+export async function speechApi(request,{key:sarvamKey,elevenKey,reserve,send,timeout=12500}) {
+  const url=new URL(request.url), h=request.headers;
+  const provider=url.searchParams.get('provider') ?? 'sarvam';
+  if(url.searchParams.getAll('provider').length>1) return fail('provider',400);
+  if(request.method==='GET' && provider==='all') return json({
+    sarvam:Boolean(sarvamKey?.trim() && reserve),elevenlabs:Boolean(elevenKey?.trim() && reserve)
+  });
+  if(!['sarvam','elevenlabs'].includes(provider)) return fail('provider',400);
+  const eleven=provider==='elevenlabs';
+  const key=eleven ? elevenKey : sarvamKey;
   const configured=Boolean(key?.trim() && reserve);
   if(request.method==='GET') return json({available:configured});
   if(request.method!=='POST') return fail('method',405);
-  const url=new URL(request.url), h=request.headers;
   if(h.get('origin')!==url.origin || (h.has('sec-fetch-site') && h.get('sec-fetch-site')!=='same-origin'))
     return fail('origin',403);
   if(!configured) return fail('unavailable',503);
@@ -100,10 +109,25 @@ export async function speechApi(request,{key,reserve,send,timeout=12500}) {
   } catch {return fail('unavailable',503);}
   const data=new FormData();
   data.set('file',new Blob([bytes],{type:'audio/wav'}),'command.wav');
-  data.set('model','saaras:v4');
-  data.set('language_code',lang);
-  data.set('mode','codemix');
-  data.set('keyterms',JSON.stringify(TERMS));
+  if(eleven) {
+    // The operator picks the dominant language. Both orders support code switching.
+    data.set('model_id','scribe_v3');
+    data.set('language_code',lang==='hi-IN'?'hi':'en');
+    data.append('secondary_language_codes',lang==='hi-IN'?'en':'hi');
+    // Preserve सवा, साढ़े and पौने for the quarter-inch parser. Converting
+    // them upstream can turn सवा बाईस into an unrelated integer.
+    data.set('numbers_format',lang==='hi-IN'?'words':'digits');
+    // Repeat the multipart field per term. Keep the shared glossary fixed:
+    // neither customer data nor example measurements may bias recognition.
+    for (const term of TERMS) data.append('keyterms',term);
+    data.set('tag_audio_events','false');
+    data.set('timestamps_granularity','none');
+  } else {
+    data.set('model','saaras:v4');
+    data.set('language_code',lang);
+    data.set('mode','codemix');
+    data.set('keyterms',JSON.stringify(TERMS));
+  }
   const controller=new AbortController();
   const stop=()=>controller.abort();
   request.signal.addEventListener('abort',stop,{once:true});
@@ -111,7 +135,7 @@ export async function speechApi(request,{key,reserve,send,timeout=12500}) {
   let step='encode';
   try {
     if(request.signal.aborted) return fail('cancelled',408);
-    const options={method:'POST',headers:{'api-subscription-key':key.trim()},
+    const options={method:'POST',headers:{[eleven?'xi-api-key':'api-subscription-key']:key.trim()},
       body:data,signal:controller.signal,redirect:'manual'};
     // Supply a fixed length on edge runtimes that otherwise send chunked multipart.
     const multipart = new Response(data);
@@ -121,7 +145,8 @@ export async function speechApi(request,{key,reserve,send,timeout=12500}) {
     headers.set('Accept','application/json');
     step='send';
     const init={...options,headers,body};
-    const res=send?await send(STT_URL,init):await fetch(STT_URL,init);
+    const endpoint=eleven?ELEVEN_URL:STT_URL;
+    const res=send?await send(endpoint,init):await fetch(endpoint,init);
     step='receive';
     if(!res.ok) {
       if(res.status===429 || res.status===402) return fail('limit',429);
@@ -132,9 +157,11 @@ export async function speechApi(request,{key,reserve,send,timeout=12500}) {
     let resp;
     try {resp=await res.json();} catch {return fail('provider-format',502);}
     if(controller.signal.aborted) return fail('timeout',504);
-    const phrase=typeof resp?.transcript==='string'?resp.transcript.trim():'';
+    const raw=eleven?resp?.text:resp?.transcript;
+    if(typeof raw!=='string') return fail('provider-format',502);
+    const phrase=raw.trim();
     if(!phrase) return fail('no-speech',422);
-    if(phrase.length>700 || phrase.includes(key.trim())) return fail('invalid',502);
+    if(phrase.length>700 || [sarvamKey,elevenKey].some(k=>k?.trim() && phrase.includes(k.trim()))) return fail('invalid',502);
     return json({transcript:phrase});
   } catch (err) {
     if (controller.signal.aborted) return fail('timeout',504);
@@ -143,8 +170,7 @@ export async function speechApi(request,{key,reserve,send,timeout=12500}) {
       /policy|denied|permitted|allowlist|forbidden|blocked/i.test(reason)?'restricted':
       /illegal invocation/i.test(reason)?'binding':/signal|abort/i.test(reason)?'interrupted':
       /dns|resolve/i.test(reason)?'dns':err instanceof TypeError?'type':'other';
-    const summary=reason.replaceAll(key.trim(),'[redacted]').replace(/sk_[A-Za-z0-9_-]+/g,'[redacted]').slice(0,160);
-    console.error('Speech request failed',step,tag,summary);
+    console.error('Speech request failed',provider,step,tag);
     return fail(step+'-'+tag,502);
   } finally {
     clearTimeout(timer);

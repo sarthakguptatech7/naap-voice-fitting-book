@@ -21,7 +21,7 @@ const types = {
   '.mp4': 'video/mp4', '.webp': 'image/webp'
 };
 
-export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, send, fitKey=process.env.OPENROUTER_API_KEY, sendFit}={}) {
+export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, elevenKey=process.env.ELEVENLABS_API_KEY, send, fitKey=process.env.OPENROUTER_API_KEY, sendFit}={}) {
   const reserve=localBudget(), fits=fitBudget();
   return http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -38,7 +38,7 @@ export function createServer(root = ROOT, {key=process.env.SARVAM_API_KEY, send,
         const request=new Request(base+req.url,init);
         const answer=route==='/api/interpret'
           ? await fitApi(request,{key:fitKey,send:sendFit,reserve:fits})
-          : await speechApi(request,{key,send,reserve});
+          : await speechApi(request,{key,elevenKey,send,reserve});
         res.writeHead(answer.status,Object.fromEntries(answer.headers));
         res.end(await answer.text());
       } catch { res.writeHead(400,{'Cache-Control':'no-store'});res.end(); }
