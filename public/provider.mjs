@@ -5,14 +5,15 @@ const modeKey = 'naap.speech-send.v1';
 
 // Both screens use the same buttons. Finishing an utterance must never
 // cancel the request if silence already closed it while the user was tapping.
-export function speechProvider({ words, onChange, onReady, onEnd }) {
+export function speechProvider({ words, onChange, onReady, onEnd, compareNext, onComparison }) {
   const BrowserRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const browser = typeof BrowserRecognition === 'function';
   const row = document.getElementById('provider-controls');
   const fallback = document.getElementById('speech-fallback');
   row.innerHTML = '<div class="voice-language-row"><label for="speech-provider"></label>' +
     '<select id="speech-provider" aria-describedby="provider-note">' +
-    '<option value="sarvam">Sarvam</option><option value="browser"></option></select></div>' +
+    '<option value="browser">Browser</option><option value="sarvam">Sarvam</option>' +
+    '<option value="elevenlabs">ElevenLabs</option></select></div>' +
     '<div class="voice-language-row" id="send-options"><label for="send-mode"></label>' +
     '<select id="send-mode"><option value="auto"></option><option value="tap"></option></select></div>' +
     '<p id="provider-note"></p>';
@@ -31,7 +32,9 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
   const elapsed = panel.querySelector('#clip-clock');
   const end = panel.querySelector('button');
   end.onclick = onEnd;
-  select.options[1].disabled = !browser;
+  const keys=['browser','sarvam','elevenlabs'];
+  const available={browser,sarvam:false,elevenlabs:false};
+  const cloud=()=>id!=='browser';
   let enabled = false, started = false, id = 'browser';
   let session, current, timer, statusNode, began = 0, ready = false, phase = '';
   let checking = supportsSarvam();
@@ -39,7 +42,7 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
   const manual = () => mode.value === 'tap';
 
   function choose(next) {
-    if (!enabled || (next !== 'sarvam' && !(browser && next === 'browser'))) return;
+    if (!keys.includes(next) || !available[next]) {select.value=id; return;}
     id = next;
     try { sessionStorage.setItem(preference, id); } catch {}
     onChange();
@@ -59,12 +62,16 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
     const controller = new AbortController();
     const limit = setTimeout(() => controller.abort(), 10500);
     try {
-      const response = await fetch('/api/speech', { mode:'same-origin', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer', signal:controller.signal });
-      if (response.status !== 200 || (await response.json())?.available !== true) return;
-      enabled = true;
-      let preferBrowser = false;
-      try { preferBrowser = sessionStorage.getItem(preference) === 'browser'; } catch {}
-      if (!browser || (!started && !preferBrowser)) id = 'sarvam';
+      const response = await fetch('/api/speech?provider=all', { mode:'same-origin', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer', signal:controller.signal });
+      if (response.status !== 200) return;
+      const config=await response.json();
+      available.sarvam=config?.sarvam===true;
+      available.elevenlabs=config?.elevenlabs===true;
+      enabled=available.sarvam || available.elevenlabs;
+      let preferred;
+      try { preferred=sessionStorage.getItem(preference); } catch {}
+      if (!started && enabled) id=keys.includes(preferred) && available[preferred]
+        ? preferred : available.sarvam ? 'sarvam' : 'elevenlabs';
     } catch {
       // The built-in recognizer and typed commands also work without this route.
     } finally {
@@ -74,24 +81,31 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
     }
   }
 
-  function name(key) { return key === 'sarvam' ? 'Sarvam' : words('Browser', 'ब्राउज़र'); }
+  function name(key) { return key === 'elevenlabs' ? 'ElevenLabs' : key === 'sarvam' ? 'Sarvam' : words('Browser', 'ब्राउज़र'); }
 
   function render(failed) {
-    row.hidden = !enabled;
-    fallback.hidden = !(failed && browser && id === 'sarvam');
-    if (!enabled) return;
+    row.hidden = false;
+    fallback.hidden = !(failed && browser && cloud());
     label.textContent = words('Voice input', 'आवाज़ से लिखें');
-    select.options[1].textContent = name('browser');
+    keys.forEach((key,i)=>{
+      select.options[i].disabled=!available[key];
+      select.options[i].textContent=name(key);
+    });
+    select.disabled=checking || !(enabled || browser);
     select.value = id;
-    options.hidden = id !== 'sarvam';
+    options.hidden = !cloud();
     options.querySelector('label').textContent = words('Send clip', 'क्लिप भेजें');
     mode.options[0].textContent = words('After a pause', 'रुकने पर');
     mode.options[1].textContent = words('Tap to send', 'बटन दबाकर');
-    note.textContent = id === 'sarvam'
-      ? words('Sarvam transcribes up to 28 seconds at a time. Naap saves no audio. Your browser reads replies aloud.',
-              'Sarvam 28 सेकंड तक की आवाज़ लिखता है। Naap ऑडियो सेव नहीं करता। जवाब ब्राउज़र सुनाता है।')
+    note.textContent = cloud()
+      ? words(name(id)+' receives up to 28 seconds per clip. Naap saves no audio. Your browser reads replies aloud.',
+              name(id)+' को एक बार में 28 सेकंड तक की आवाज़ जाती है। Naap ऑडियो सेव नहीं करता। जवाब ब्राउज़र सुनाता है।')
       : words('Your browser handles speech and readback. It may use an online service. Naap saves no audio.',
               'ब्राउज़र आवाज़ पहचानता है और जवाब सुनाता है। वह ऑनलाइन सेवा इस्तेमाल कर सकता है। Naap ऑडियो सेव नहीं करता।');
+    if(id==='elevenlabs') note.textContent+=words(' Tailoring vocabulary adds 20% to the base speech rate.',
+      ' दर्ज़ी के शब्दों के लिए मूल दर पर 20% अतिरिक्त शुल्क लगता है।');
+    if(!checking && !enabled) note.textContent=words('Online microphone options are unavailable here. Use browser speech if supported, or type.',
+      'ऑनलाइन माइक उपलब्ध नहीं है। ब्राउज़र से बोलें या लिखें।');
     fallback.textContent = words('Switch to browser', 'ब्राउज़र चुनें');
   }
 
@@ -129,11 +143,11 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
   function paint({ active, status, button, label = button, hint, message }) {
     if (status === 'transcribing' && phase !== status) uploadStarted = performance.now();
     phase = status;
-    panel.hidden = !active || id !== 'sarvam';
+    panel.hidden = !active || !cloud();
     mode.disabled = active;
     if (panel.hidden || status !== 'listening') resetMeter();
     if (panel.hidden) {
-      if (id === 'sarvam' && status === 'idle' && hint && manual()) {
+      if (cloud() && status === 'idle' && hint && manual()) {
         hint.textContent = words('Speak, then tap Send now.', 'बोलकर “अभी भेजें” दबाएँ।');
       }
       return;
@@ -168,10 +182,13 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
 
   function create() {
     started = true;
-    if (id !== 'sarvam') return new BrowserRecognition();
+    if (!cloud()) return new BrowserRecognition();
     resetMeter();
     session ??= createSarvamSession();
     const input = current = session.create();
+    input.provider = id;
+    input.compareNext = compareNext;
+    input.onComparison = onComparison;
     input.manual = manual();
     input.onlimit = () => {
       if(current!==input || phase!=='listening')return;
@@ -202,8 +219,9 @@ export function speechProvider({ words, onChange, onReady, onEnd }) {
     get checking() { return checking; },
     get enabled() { return enabled; },
     get id() { return id; },
-    get sarvam() { return id === 'sarvam'; },
-    get canSend() { return id === 'sarvam' && ready && phase === 'listening'; },
+    get cloud() { return cloud(); },
+    get canCompare() { return cloud() && available.sarvam && available.elevenlabs; },
+    get canSend() { return cloud() && ready && phase === 'listening'; },
     create, close, paint, name, probe, render
   };
 }

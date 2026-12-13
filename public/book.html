@@ -36,6 +36,7 @@
       <div class="book-head"><h2 id="order-book-title" data-i18n="register">Order book</h2><span id="order-count"></span></div>
       <div id="search-box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><circle cx="10" cy="10" r="6.7"/><path d="m15 15 5 5"/></svg><input type="search" id="search" autocomplete="off" aria-label="Find a name or slip number"></div>
       <div id="day-tabs" role="group" aria-label="Filter orders"></div>
+      <div id="shop-shortcuts" hidden></div>
       <div id="order-summary"><select id="show-all"></select><span id="matches" role="status"></span></div>
       <div id="order-list"></div>
       <div id="book-empty">
@@ -77,6 +78,7 @@
         <button id="tape-check" class="button button-outline" type="button"></button>
         <button id="slip-button" class="button button-outline" type="button" data-i18n="viewSlip"></button>
       </div>
+      <div id="preferred-line" hidden></div>
       <div id="choice-box" class="choice-box" hidden></div>
       <div id="source-panel" class="source-panel" hidden></div>
       <section class="voice-bench" aria-label="Voice input">
@@ -91,6 +93,7 @@
           <div class="voice-language-row"><label for="speech-language" data-i18n="listeningIn">Listen in</label><select id="speech-language"><option value="en-IN">English · India</option><option value="hi-IN">हिन्दी · भारत</option></select></div>
           <div id="provider-controls" hidden></div>
           <label class="readback-setting"><input id="auto-readback" type="checkbox" checked><span data-i18n="spokenReplies">Read changes back to me</span></label>
+          <label class="readback-setting" id="compare-setting" hidden><input type="checkbox" id="compare-next" autocomplete="off"><span id="compare-text"></span></label>
           <p id="browser-privacy" data-i18n="voicePrivacy"></p>
           <button id="help-commands" type="button" data-i18n="allPhrases"></button>
         </div>
@@ -100,6 +103,7 @@
           <p class="voice-error" id="voice-error" hidden role="alert"></p>
           <button id="speech-fallback" type="button" hidden></button>
           <div class="transcript-box"><span id="transcript-source" hidden></span><span id="last-transcript"></span><span id="interim-transcript" hidden></span></div>
+          <div id="clip-comparison" role="status" hidden></div>
           <p class="voice-reply" id="voice-reply" hidden></p>
         </div>
                 <details class="command-entry" id="command-details"><summary><span data-i18n="typeInstead">Use Wispr Flow or type</span><span aria-hidden="true">+</span></summary><form id="command-form"><label for="command-input" class="visually-hidden" data-i18n="commandLabel">A fitting command</label><textarea id="command-input" rows="2" maxlength="700" placeholder="e.g. chest 38, sleeve 23"></textarea><div class="command-footer"><span id="input-help"></span><button type="submit" id="command-submit" data-i18n="applyCommand">Apply</button></div></form></details>
@@ -107,6 +111,7 @@
         <div hidden><span id="coach-text"></span><span id="coach-note"></span></div>
       </section>
       <div id="voice-disclosure"></div>
+      <section id="shop-reply" aria-live="polite" hidden></section>
       <div class="measure-head">
         <h2 data-i18n="sizes">Measurements</h2>
         <span id="measure-count"></span>

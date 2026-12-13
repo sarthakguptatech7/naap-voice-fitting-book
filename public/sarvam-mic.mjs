@@ -272,7 +272,29 @@ function prepareWorklet(context, env) {
   return loadedWorklets.get(context);
 }
 
+async function sendClip(runtime, provider, lang, body, signal) {
+  const began=performance.now();
+  const result=(payload)=>({provider,elapsed:Math.round(performance.now()-began),...payload});
+  const bad=()=>result({error:'speech-failed'});
+  const path='/api/speech?lang='+lang+(provider==='elevenlabs'?'&provider=elevenlabs':'');
+  if(!['sarvam','elevenlabs'].includes(provider)) return bad();
+  try {
+    const response=await runtime.fetch(path, {
+      method:'POST', mode:'same-origin', redirect:'error', cache:'no-store',
+      referrerPolicy:'no-referrer',headers:{'Content-Type':'audio/wav'}, body, signal
+    });
+    if(response.status===422) return result({error:'no-speech'});
+    if(response.status===429) return result({error:'limit'});
+    if(response.status!==200) return bad();
+    const data=await response.json();
+    if(!data || 'error' in data || typeof data.transcript!=='string') return bad();
+    const transcript=data.transcript.trim();
+    return result(transcript ? {transcript} : {error:'no-speech'});
+  } catch { return bad(); }
+}
+
 export class SarvamRecognition {
+  provider = 'sarvam';
   lang = 'en-IN';
   manual = false;
   constructor(runtime = globalThis, acquire) {
@@ -282,7 +304,7 @@ export class SarvamRecognition {
 
   start() {
     if (this.turn) throw new DOMException('Recognition already started', 'InvalidStateError');
-    const turn = this.turn = { lang: this.lang, manual: this.manual, shared: Boolean(this.acquire), voice: false };
+    const turn = this.turn = { provider:this.provider, lang: this.lang, manual: this.manual, shared: Boolean(this.acquire), voice: false };
     this.listen(turn);
   }
 
@@ -293,7 +315,7 @@ export class SarvamRecognition {
 
   async listen(turn) {
     const env = this.runtime;
-    if (!supportsSarvam(env)) return this.finish(turn, 'sarvam-failed');
+    if (!supportsSarvam(env)) return this.finish(turn, 'speech-failed');
     if (!['hi-IN', 'en-IN'].includes(turn.lang)) return this.finish(turn, 'language-not-supported');
     this.watch(turn, 14000, 'audio-capture');
     try {
@@ -439,33 +461,26 @@ export class SarvamRecognition {
     turn.upload = new this.runtime.AbortController();
     this.release(turn);
     if (this.turn !== turn) return;
-    this.watch(turn, 22000, 'sarvam-failed');
+    this.watch(turn, 22000, 'speech-failed');
     this.onspeechend?.();
     if (this.turn === turn) this.transcribe(turn);
   }
 
   async transcribe(turn) {
-    let transcript;
-    try {
-      const body = wav(turn.input.clip, turn.input.rate);
-      turn.input = null;
-      const response = await this.runtime.fetch('/api/speech?lang=' + turn.lang, {
-        method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store',
-        headers: { 'Content-Type': 'audio/wav' }, body, signal: turn.upload.signal
-      });
-      if (response.status === 422) return this.finish(turn, 'no-speech');
-      if (response.status === 429) return this.finish(turn, 'limit');
-      if (response.status !== 200) return this.finish(turn, 'sarvam-failed');
-      const data = await response.json();
-      if (!data || 'error' in data || typeof data.transcript !== 'string') {
-        return this.finish(turn, 'sarvam-failed');
-      }
-      transcript = data.transcript.trim();
-    } catch {
-      return this.finish(turn, 'sarvam-failed');
-    }
-    if (this.turn !== turn) return;
-    if (!transcript) return this.finish(turn, 'no-speech');
+    const audio=wav(turn.input.clip, turn.input.rate);
+    turn.input=null;
+    const compare=Boolean(this.compareNext?.());
+    const peers=[turn.provider];
+    if(compare) peers.push(turn.provider==='sarvam'?'elevenlabs':'sarvam');
+    const reports=await Promise.all(peers.map(provider=>
+      sendClip(this.runtime,provider,turn.lang,audio,turn.upload.signal)));
+    if(this.turn!==turn || turn.upload.signal.aborted) return;
+    if(compare) this.onComparison?.(reports);
+    // Only the explicitly selected service can return a command. Never
+    // promote the other transcript, even if the selected service failed.
+    const {transcript,error,elapsed}=reports[0];
+    this.elapsed=elapsed;
+    if(error) return this.finish(turn,error);
     // Even if the captured prefix looks like a complete command or a
     // confirmation, never send it to the ordinary automatic result path.
     if (turn.reviewOnly) return this.finish(turn, 'too-long', transcript);

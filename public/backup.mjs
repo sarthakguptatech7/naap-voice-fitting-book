@@ -1,4 +1,5 @@
 import { fieldsFor, validGarment, maxInches } from './garments.mjs';
+import { validTag } from './yaad.mjs';
 import { validMobile } from './mobile.mjs';
 import { createInitialState } from './core.mjs';
 
@@ -152,6 +153,19 @@ export function validateBookState(raw) {
     if (order.demo || order.versions.some(version => version.source === 'fictional-demo')) state.demo = true;
   }
   if (raw.demo) state.demo = true;
+  if (raw.approvedFits!==undefined) {
+    check(Array.isArray(raw.approvedFits) && raw.approvedFits.length<=state.orders.reduce((n,o)=>n+o.versions.length,0),'Invalid preferred fits.');
+    const seen=new Set();
+    state.approvedFits=raw.approvedFits.map(pin=>{
+      const {id,version,label,at}=object(pin,new Set(['id','version','label','at']));
+      const snapshot=orders.get(orderId(id))?.versions[version-1];
+      const tag=id+':'+version;
+      check(Number.isSafeInteger(version) && version>0 && snapshot?.basis==='finished' &&
+        validTag(label) && !seen.has(tag),'Check the preferred fit references.');
+      seen.add(tag);
+      return {id,version,label,at:timestamp(at)};
+    });
+  }
   for (const order of state.orders) checkOrigin(order, orders);
   if (raw.selectedOrderId != null) {
     state.selectedOrderId = orderId(raw.selectedOrderId);

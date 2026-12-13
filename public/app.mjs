@@ -1,5 +1,7 @@
-import { nextReading, deskCommand, hasDraftDetails, listOrders, countsFor, dueLabel, dayOffset, localDay } from './workday.mjs';
-import { fitAttempt, requestFit } from './interpret.mjs';
+import { nextReading, hasDraftDetails, listOrders, countsFor, dueLabel, dayOffset, localDay } from './workday.mjs';
+import { bookAttempt, checkAgainstHistory } from './shop.mjs';
+import { approved, fitRef, sameFit, stamp, fitName, measurementsOf, validTag } from './yaad.mjs';
+import { requestFit } from './interpret.mjs';
 import { GARMENTS, GROUPS, fieldsFor, garmentLabel, maxInches, garmentKey } from './garments.mjs';
 import { plate, smallPlate } from './plates.mjs';
 import { emptyBookArt } from './kurta.mjs';
@@ -22,14 +24,34 @@ const $ = id => document.getElementById(id);
 const copy = value => JSON.parse(JSON.stringify(value));
 const provider = speechProvider({
   words,
-  onChange() { voiceErrorKey = ''; stopVoice(); },
+  onChange() { voiceErrorKey = ''; $('compare-next').checked=false; stopVoice(); },
   onEnd: () => stopVoice(),
+  compareNext(){
+    if(!practiceRoute || !provider.canCompare || !$('compare-next').checked) return false;
+    $('compare-next').checked=false;
+    comparing=true;
+    $('clip-comparison').hidden=true;
+    renderSpeech();
+    return true;
+  },
+  onComparison(reports){
+    comparing=false;
+    const box=$('clip-comparison');
+    box.replaceChildren(element('strong',{text:words('Same recording','एक ही रिकॉर्डिंग')}),
+      ...reports.map(({provider:key,transcript,error,elapsed},i)=>{
+        const issue=error==='no-speech'?words('No clear words','साफ़ शब्द नहीं मिले'):
+          error==='limit'?words('Limit reached','सीमा पूरी हुई'):words('No result','उत्तर नहीं मिला');
+        return element('div',{},[element('b',{text:provider.name(key)+(i===0?words(' (selected)',' (चुना हुआ)'):'')+' · '+(elapsed/1000).toFixed(2)+' s'}),element('span',{text:transcript || issue})]);
+      }),
+      element('button',{type:'button',text:words('Dismiss','हटाएँ'),onclick:()=>{box.hidden=true;box.replaceChildren();}}));
+    box.hidden=false;
+  },
   onReady() {
     renderSpeech();
     if(!provider.available) $('command-details').open=true;
   }
 });
-let transcriptProvider = '';
+let transcriptProvider = '', comparing=false, speechMs=null;
 const hasSynthesis = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
 let trial = null;
 let askedKey=null, pendingFit=null;
@@ -131,7 +153,8 @@ function loadBook() {
       preferences = { ...preferences, ...saved.preferences };
       practiceBook = saved.practiceBook;
       latestSource = '';
-      if (state.draft && !state.pendingCheck) customFeedback = 'recoveredDraft';
+      checkAgainstHistory(state,preferences.language==='hi');
+      if (state.draft && !state.pendingCheck && !state.fitHold) customFeedback = 'recoveredDraft';
     } catch {
       persistentStorage = false;
       storageProblem = 'corruptWarning';
@@ -409,8 +432,8 @@ function renderPad(){
 function applyPad(){
   if(!validInches(buffer,padLimit()))return;
   const key=FIELDS[padIndex].key, value=Number(buffer);
-  if(!fieldCommand(key+' '+value) || state.draft?.measurements[key]!==value) {
-    $('pad').close();focusGuide(padIndex);$('fit-feedback').scrollIntoView({block:'nearest'});return;
+  if(!fieldCommand(key+' '+value) || state.fitHold || state.pendingCheck || state.draft?.measurements[key]!==value) {
+    $('pad').close();focusGuide(padIndex);$(state.fitHold||state.pendingCheck?'shop-reply':'fit-feedback').scrollIntoView({block:'nearest'});return;
   }
   const next=nextMissing();
   if(next!==-1)openPad(next);
@@ -521,7 +544,7 @@ function fieldQuestion() {
 // Keep the mic available between readings. A requested review still speaks
 // the entire fitting. The screen keeps all the individual values visible.
 function spokenFeedback() {
-  if (customFeedback || state.lastIntent!=='draft' || !state.draft ||
+  if (customFeedback || state.fitHold || state.lastIntent!=='draft' || !state.draft ||
       state.pendingCheck || state.pendingConfirmation || state.needsClarification?.length ||
       state.nameUnclear || state.fabricConversion) return feedbackMessage();
   const changed=FIELDS.filter(f=>lastChanges[f.key]);
@@ -538,9 +561,15 @@ function feedbackMessage() {
   if (customFeedback && !(state.pendingCheck && customFeedback==='recoveredDraft')) return strings.en[customFeedback] ? t(customFeedback) : customFeedback;
   if (!persistentStorage && state.lastIntent === 'confirm') return preferences.language === 'hi' ? 'नाप की पुष्टि हुई, लेकिन ब्राउज़र उसे सेव नहीं कर पाया। जाने से पहले बैकअप डाउनलोड करें।' : 'Fitting confirmed, but the browser could not save it. Download a backup before leaving.';
   if (crossTabConflict) return t('crossTab');
+  if(state.fitHold||state.daily||state.memory||['basisConflict','askBasis'].includes(state.lastIntent)||state.lastIntent==='readingChecked')return state.message;
   if (fieldQuestion()) return fieldQuestion();
   if (state.pendingCheck) {
     const c=state.pendingCheck;
+    if(c.proposed!=null && !c.multiple) {
+      const name=fieldLabel(FIELDS.find(field=>field.key===c.key));
+      return words(name+' was '+c.before+'. I heard '+c.proposed+'. Repeat the final number, or say “keep previous”.',
+        name+' पहले '+c.before+' था। मैंने '+c.proposed+' सुना। पूरा नाप फिर बोलें या कहें “पहले जैसा रखो”।');
+    }
     const f=fieldLabel(FIELDS.find(field=>field.key===c.key));
     const proposed=c.proposed!=null?words('That would change '+f+' from '+c.before+' to '+c.proposed+' inches. ', f+' '+c.before+' से '+c.proposed+' इंच हो जाएगा। '):'';
     return proposed+words('Nothing changed. Restate the final '+f.toLowerCase()+' in inches, or say “keep previous”.','नाप नहीं बदला। '+f+' का पूरा नाप इंच में बोलें या कहें “पहले जैसा रखो”।')+(c.multiple?words(' Repeat the other values separately.',' बाकी नाप अलग बोलें।'):'');
@@ -672,6 +701,10 @@ function editMobile() {
   field.value = raw;
   const before = state;
   state = changeMobile(state, number || '');
+  if(state!==before) {
+    delete state.daily; delete state.dailyPending; delete state.memory;
+    checkAgainstHistory(state,preferences.language==='hi');
+  }
   if (invalidMobile && state.pendingConfirmation) state = {...state,pendingConfirmation:false};
   if (state !== before && !persist() && crossTabConflict) { state=before; invalidMobile=false; }
   if (state !== before || crossTabConflict) render();
@@ -740,6 +773,130 @@ function setupWhatsApp() {
   openDialog(linked?words('WhatsApp linked','WhatsApp जुड़ा है'):words('Connect WhatsApp','WhatsApp जोड़ें'),body,{actions});
 }
 
+// Keep daily questions and preferred fits in the same command surface as
+// measurements. No separate customer database, navigation or sending action.
+function renderShop(){
+  const hi=preferences.language==='hi', pins=approved(state);
+  const m=state.memory, d=state.daily, order=currentOrder(), saved=order&&!state.draft;
+  const pin=pins.find(p=>sameFit(p,order));
+  const origin=state.draft?.copiedFrom;
+  const source=pins.find(p=>p.id===origin?.orderId && p.version===origin.version);
+  const panel=$('shop-reply'), line=$('preferred-line'), shortcuts=$('shop-shortcuts');
+  const btn=(label,onclick,cls='')=>element('button',{type:'button',class:cls,text:label,onclick});
+  const send=(text,ui)=>runCommand(text,'controls',{ui});
+  const ask=(text,ui)=>{
+    showView('sheet',false);
+    send(text,ui);
+    if(!panel.hidden)panel.scrollIntoView({block:'nearest',behavior:'instant'});
+  };
+  const star=words('Preferred fits','पसंद के नाप');
+  shortcuts.hidden=!state.orders.length;
+  shortcuts.replaceChildren(btn(words('Today’s work','आज का काम'),()=>ask('What’s due today?')),
+    btn('★ '+star+(pins.length?' · '+pins.length:''),()=>ask('Show preferred fits',{action:'find'})));
+  const blocked=state.pendingCheck||state.fitHold;
+  line.replaceChildren();
+  line.hidden=!(saved || source&&!state.draft.orderId);
+  if(!line.hidden){
+    const f=saved?pin:source;
+    if(f){
+      line.append(element('span',{text:'★ '+words('Preferred fit','पसंद का नाप')+' · '+[f.label,stamp(f)].filter(Boolean).join(' · ')}));
+      if(saved)line.append(btn(words('Manage','बदलें'),()=>ask('Show preferred fit',{action:'find',ref:fitRef(f)})));
+    } else if(saved){
+      line.append(btn('☆ '+words('Remember this fit','यह फिट याद रखें'),()=>send('Remember this fit',{action:'remember'})),
+        element('span',{text:order.basis==='finished'?words('After the customer tries it on','ग्राहक के पहनकर देखने के बाद'):words('Finished measurements needed','तैयार कपड़े का नाप चाहिए')}));
+    }
+  }
+  panel.replaceChildren();
+  const preview=m?.kind==='found' || m?.kind==='choices' || m?.kind==='remove'&&!order;
+  document.body.classList.toggle('preview-fit',!!preview);
+  if(preview){
+    const record=pins.find(f=>sameFit(f,m.ref));
+    $('sheet-heading').textContent=record?record.customer:star;
+    $('sheet-heading').parentElement.classList.remove('visually-hidden');
+    $('sheet-status').textContent=record?words('Preferred fit','पसंद का नाप'):words('Choose a fit','नाप चुनें');
+    $('customer-form').hidden=true;
+  }
+  const caution=blocked||['basisConflict','askBasis'].includes(state.lastIntent);
+  panel.hidden=!(caution||d||m&&m.kind!=='used');
+  if(panel.hidden)return;
+  panel.className=caution?'needs-check':'';
+  const title=caution?words('Check before saving','सेव करने से पहले जाँचें'):d?d.title:
+    m.kind==='approve'?words('Remember this fit?','यह फिट याद रखें?'):
+    m.kind==='remove'?words('Remove preferred fit?','पसंद का नाप हटाएँ?'):star;
+  const bar=element('div',{class:'shop-head'},[element('strong',{text:title})]);
+  const dismiss=()=>{
+    if(state.dailyPending||['approve','remove'].includes(m?.kind)){send('cancel');return;}
+    stopVoice();
+    if(m?.kind==='found' && m.returnId && state.orders.some(o=>o.id===m.returnId))state.selectedOrderId=m.returnId;
+    delete state.memory; delete state.daily;
+    state.message='';state.lastIntent='idle';customFeedback='';render();
+  };
+  if(!caution && !state.dailyPending && !['approve','remove'].includes(m?.kind))
+    bar.append(btn(words('Close','बंद करें'),dismiss));
+  panel.append(bar,element('p',{text:feedbackMessage()}));
+  const actions=element('div',{class:'shop-buttons'});
+  const action=(label,click,primary=false)=>actions.append(btn(label,click,'button '+(primary?'button-green':'button-outline')));
+  if(caution){
+    const c=state.fitHold||state.pendingCheck;
+    if(!c){
+      if(state.lastIntent==='askBasis'){
+        action(words('Body','शरीर'),()=>send('basis body'));
+        action(words('Finished garment','तैयार कपड़ा'),()=>send('basis finished'));
+        panel.append(actions);
+      }
+      return;
+    }
+    if(!state.fitHold||c.explicit)action(words('Keep ','पहले जैसा ')+displayNumber(c.before)+'″',()=>send('keep previous'));
+    const heard=c.value??c.proposed;
+    if(finite(heard))action(words('Use ','रखें ')+displayNumber(heard)+'″',()=>send(c.key+' '+heard));
+    if(state.draft)action(words('Remeasure','फिर नापें'),()=>openPad(FIELDS.findIndex(f=>f.key===c.key)));
+  }else if(state.dailyPending || m?.kind==='approve' || m?.kind==='remove'){
+    if(m?.kind==='approve'){
+      const tag=element('input',{id:'fit-tag',maxlength:80,value:m.label,autocomplete:'off',
+        placeholder:words('e.g. Blue Diwali','जैसे नीला दिवाली')});
+      tag.oninput=()=>{
+        const clean=tag.value.trim();
+        m.label=clean;
+        tag.setCustomValidity(validTag(clean)?'':words('Enter a short plain label.','एक छोटा सा नाम दें।'));
+      };
+      tag.onkeydown=e=>{if(e.key==='Enter'&&tag.reportValidity()){e.preventDefault();send('confirm');}};
+      panel.append(element('label',{class:'tag-field'},[words('Name this fit (optional)','पहचान के लिए नाम (वैकल्पिक)'),tag]));
+    }
+    action(state.dailyPending?words('Mark ready','तैयार करें'):m.kind==='approve'?words('Customer approved','ग्राहक को पसंद है'):words('Remove','हटाएँ'),
+      ()=>{if(!$('fit-tag')||$('fit-tag').reportValidity())send('confirm');},true);
+    action(words('Cancel','रद्द करें'),()=>send('cancel'));
+  }else if(d){
+    const items=new Map(state.orders.map(o=>[o.id,o]));
+    const list=element('div',{class:'shop-list'});
+    for(const id of d.ids){
+      const o=items.get(id);
+      if(o) list.append(btn([o.customer,titleFor(o),o.id,o.status==='ready'?phaseName(o.status):dueLabel(o,dateToday(),hi)].join(' · '),()=>openJob(o.id)));
+    }
+    if(list.childElementCount)panel.append(list);
+    action(words('What first?','पहले क्या?'),()=>ask('What should I do first?'));
+    action(words('Tomorrow','कल'),()=>ask('What is due tomorrow?'));
+    action(words('For pickup','लेना बाकी'),()=>ask('Ready orders ki list batao'));
+  }else if(m.kind==='choices'){
+    const list=element('div',{class:'shop-list'});
+    const index=new Map(pins.map(p=>[stamp(p),p]));
+    for(const ref of m.refs){
+      const f=index.get(stamp(ref));if(!f)continue;
+      const number=f.mobile?' · •••• '+f.mobile.slice(-4):'';
+      list.append(btn(fitName(f,hi)+number+' · '+summarySize(f),()=>send('Choose fit',{...m.intent,ref})));
+    }
+    panel.append(list);
+  }else if(m.kind==='found'){
+    const f=pins.find(p=>sameFit(p,m.ref));if(!f)return;
+    panel.append(element('p',{class:'preferred-measures',text:measurementsOf(f,hi)}));
+    if(f.notes)panel.append(element('p',{text:f.notes}));
+    action(words('Repeat preferred fit','इसी नाप से बनाएँ'),()=>send('Repeat preferred fit',{action:'repeat',ref:m.ref}),true);
+    action(words('Remove from preferred','पसंद से हटाएँ'),()=>send('Forget this fit',{action:'forget',ref:m.ref}));
+  }else if(m.kind==='done'&&pin){
+    action(words('Repeat preferred fit','इसी नाप से बनाएँ'),()=>send('Repeat preferred fit',{action:'repeat',ref:fitRef(pin)}),true);
+  }
+  if(actions.childElementCount)panel.append(actions);
+}
+
 function render() {
   const item = currentItem();
   const draft = state.draft;
@@ -787,7 +944,7 @@ function render() {
 
   $('review-button').disabled = !item;
   $('confirm-button').hidden = isSaved;
-  $('confirm-button').disabled = !!pendingFit || Boolean(state.pendingCheck) || !draft || crossTabConflict || !draft.customer || !!missingFields().length;
+  $('confirm-button').disabled = !!pendingFit || Boolean(state.pendingCheck || state.fitHold) || !draft || crossTabConflict || !draft.customer || !!missingFields().length;
   $('confirm-button').firstElementChild.textContent = t(state.pendingConfirmation ? 'confirm':'saveSlip');
   $('edit-button').hidden = !isSaved;
   $('save-hint').textContent = t(state.pendingConfirmation ? 'reviewHint' : isSaved ? 'savedHint':'saveHint');
@@ -800,6 +957,7 @@ function render() {
   const feedback = $('fit-feedback');
   feedback.className = `fit-feedback${state.needsClarification?.length ? ' error-feedback' : state.pendingConfirmation ? ' review-ready' : state.lastIntent === 'confirm' ? ' saved-feedback' : ''}`;
   feedback.hidden=!(state.nameUnclear||state.fabricConversion||state.needsClarification?.length||state.pendingCheck||state.pendingConfirmation||customFeedback&&customFeedback!=='demoPrompt'||state.lastIntent==='confirm');
+  if(state.pendingCheck || state.fitHold || ['basisConflict','askBasis'].includes(state.lastIntent))feedback.hidden=true;
   $('keep-value')?.remove();
   if(state.pendingCheck)feedback.append(element('button',{id:'keep-value',type:'button',class:'button button-outline',text:words('Keep previous','पहले जैसा रखें'),onclick:()=>runCommand('keep previous','controls')}));
   const reasons = state.needsClarification?.slice(1) || [];
@@ -811,12 +969,13 @@ function render() {
   $('transcript-source').textContent = sourceLabel(latestSource);
   document.querySelector('.transcript-box').hidden=!state.lastTranscript || !['text','voice'].includes(latestSource);
   renderOrders();
+  renderShop();
   renderStorage();
   renderSpeech();
   renderWhatsApp();
 }
 function sourceLabel(source) {
-  if (source === 'voice') return t('voiceSource') + ' · ' + provider.name(transcriptProvider);
+  if (source === 'voice') return t('voiceSource') + ' · ' + provider.name(transcriptProvider)+(Number.isFinite(speechMs)?' · '+(speechMs/1000).toFixed(2)+' s':'');
   if (source === 'text') return t('textSource');
   if (source === 'example') return t('exampleSource');
   if (source === 'fictional-demo') return t('practiceSource');
@@ -876,10 +1035,12 @@ function renderOrders(){
   menu.value=orderFilter;
   $('matches').textContent=query?sorted.length+' / '+orders.length:words('By due date','तारीख के क्रम में');
   const list=$('order-list');
+  const pinned=new Set((state.approvedFits||[]).map(f=>f.id));
   list.replaceChildren(...sorted.map(o=>{
     const dayType=o.status!=='open'?o.status:!o.dueDate?'none':o.dueDate<day?'late':o.dueDate===day?'today':'soon';
     const name=element('span',{class:'row-customer',text:o.customer});
-    const detail=element('span',{class:'order-sub',text:o.id+'  ·  '+summarySize(o)});
+    const savedFit=pinned.has(o.id);
+    const detail=element('span',{class:'order-sub',text:(savedFit?'★ ':'')+o.id+'  ·  '+summarySize(o)});
     const due=element('span',{class:'date-stamp '+dayType,text:o.status==='open'?dueLabel(o,day,hi):phaseName(o.status)});
     const button=element('button',{type:'button',class:'order-line',onclick:()=>openJob(o.id)},[
       element('span',{class:'customer-initial',text:o.customer[0]?.toUpperCase()}),element('span',{class:'order-info'},[name,detail]),due
@@ -984,7 +1145,7 @@ async function clarifyFit(plan,command,source) {
   return runCommand(command,source,{resolved:result});
 }
 
-function runCommand(text,source='text',{speak=false,resolved=null}={}) {
+function runCommand(text,source='text',{speak=false,resolved=null,ui=null}={}) {
   const command = String(text || '').trim();
   if (!command) return false;
   if (crossTabConflict) { customFeedback='crossTab'; render(); return false; }
@@ -1011,18 +1172,15 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
   const wasGarment=garmentOf(currentItem());
   const prev = state;
   try {
-    const context={now:new Date(),source};
-    if(resolved) state=resolved;
-    else if(source==='voice'||source==='text'){
-      const plan=fitAttempt(state,command,askedKey,context);
-      if(plan.text && navigator.onLine!==false)return clarifyFit(plan,command,source);
-      state=plan.result;
-    }else state = deskCommand(state,command,askedKey,context);
+    const context={now:new Date(),source,language:preferences.language,ui};
+    const plan=resolved?{result:resolved}:bookAttempt(state,command,askedKey,context);
+    if(plan.text && navigator.onLine!==false)return clarifyFit(plan,command,source);
+    state=plan.result;
     if (invalidMobile && (state.pendingConfirmation || state.orders.length > prev.orders.length ||
         (state.lastIntent==='confirm' && !state.draft))) {
       state=prev; render(); $('customer-mobile').reportValidity(); return false;
     }
-    if(source==='voice' && !fieldQuestion() && state.needsClarification?.length && (!$('command-input').value.trim() ||
+    if(source==='voice' && !state.pendingCheck && !fieldQuestion() && state.needsClarification?.length && (!$('command-input').value.trim() ||
         $('command-input').dataset.recovery===$('command-input').value)){
       $('command-input').value=command;
       $('command-input').dataset.recovery=command;
@@ -1031,7 +1189,9 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
       $('command-input').value='';$('command-input').rows=2;delete $('command-input').dataset.recovery;
     }
     latestSource = source;
+    if(state.lastIntent==='ready'||state.lastIntent==='daily')orderFilter='all';
     if (source === 'voice') transcriptProvider = provider.id;
+    if(state.lastIntent==='readingChecked' && source!=='voice')showToast(state.message);
     if (state.lastIntent==='confirm' || state.lastIntent==='list') $('search').value='';
     lastChanges={};
     FIELDS=fieldsFor(currentItem());
@@ -1043,7 +1203,7 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
     if (['edit','open','discard','repeat'].includes(state.lastIntent)) lastChanges={};
     if(state.lastIntent==='confirm'){orderFilter='all';guide=0;}
     else if(['repeat','open','edit'].includes(state.lastIntent))guide=FIELDS.indexOf(primaryField(currentItem()));
-    else if(state.pendingCheck)guide=FIELDS.findIndex(f=>f.key===state.pendingCheck.key);
+    else if(state.pendingCheck || state.fitHold)guide=FIELDS.findIndex(f=>f.key===(state.pendingCheck||state.fitHold).key);
     else if(source!=='controls'&&Object.keys(lastChanges).length)guide=FIELDS.findIndex(f=>f.key===Object.keys(lastChanges).at(-1));
     else if(!currentItem()?.customer)guide=0;
     const next=nextReading(state);
@@ -1061,9 +1221,12 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
     render();
     if(state.lastIntent==='list'){
       orderFilter='all';renderOrders();showView('orders');
-    } else if(['draft','repeat','open','edit','confirm','undo'].includes(state.lastIntent))showView('sheet',false);
+    } else if(['draft','repeat','open','edit','confirm','undo','daily','memory','fitHold'].includes(state.lastIntent))showView('sheet',false);
+    if(state.pendingCheck||state.fitHold||['basisConflict','askBasis'].includes(state.lastIntent)||state.daily||state.memory && state.memory.kind!=='used'){
+      $('shop-reply').scrollIntoView({block:'nearest',behavior:'instant'});
+    }
     if ((source==='voice' && preferences.autoReadback) || speak) say(source==='voice' ? spokenFeedback() : feedbackMessage());
-    return !state.needsClarification?.length;
+    return !state.needsClarification?.length || Boolean(state.pendingCheck && state.pendingCheck.proposed!=null);
   } catch (error) {
     console.error('Naap could not process a command.',error);
     state.pendingConfirmation=false;
@@ -1076,26 +1239,35 @@ function runCommand(text,source='text',{speak=false,resolved=null}={}) {
 
 function renderSpeech() {
   const hasRecognition = provider.available;
-  provider.render(['sarvamFailed','micSilent','micMissing','micNetwork','micLimit'].includes(voiceErrorKey));
-  $('browser-privacy').hidden = provider.enabled;
+  provider.render(['speechFailed','micSilent','micMissing','micNetwork','micLimit'].includes(voiceErrorKey));
+  $('browser-privacy').hidden = true;
+  const canCompare=practiceRoute && provider.canCompare;
+  $('compare-setting').hidden=!canCompare;
+  $('compare-next').disabled=sessionWanted;
+  $('compare-text').textContent=words('Compare next clip on Sarvam and ElevenLabs. Only '+provider.name(provider.id)+' enters the order.',
+    'अगली क्लिप Sarvam और ElevenLabs को भेजें। ऑर्डर में सिर्फ़ '+provider.name(provider.id)+' का नतीजा लगेगा।');
   const active=sessionWanted;
   const question=nextReading(state);
-  const nextAsked=question&&(!state.needsClarification?.length||state.pendingField===question.key);
+  const nextAsked=!state.fitHold&&!state.daily&&!state.memory&&question&&(!state.needsClarification?.length||state.pendingField===question.key);
   $('speech-question').hidden=!nextAsked;
   if(nextAsked && fieldQuestion() && !state.pendingCheck && !customFeedback) $('fit-feedback').hidden=true;
   askedKey=nextAsked?question.key:null;
   if(nextAsked) $('speech-question').textContent=fieldQuestion() || words('Next, '+question.label.toLowerCase()+' in inches? Say the number or name a different field.',
     'अब '+question.hi+' कितने इंच? अंक बोलें या दूसरे नाप का नाम लें।');
   $('type-toggle').setAttribute('aria-label',t('typeNow'));
-  $('voice-disclosure').textContent=provider.sarvam?words('Mic clips go to Sarvam. Naap saves no audio.','आवाज़ Sarvam को जाती है। Naap ऑडियो सेव नहीं करता।'):'';
+  const comparingClip=comparing || (canCompare && $('compare-next').checked);
+  const service=provider.name(provider.id);
+  $('voice-disclosure').textContent=comparingClip ?
+    words('One clip goes to both services. Both may charge for transcription.','एक क्लिप दोनों सेवाओं को जाएगी। दोनों का शुल्क लग सकता है।') :
+    provider.cloud?words('Mic clips go to '+service+'. Naap saves no audio.', 'आवाज़ '+service+' को जाती है। Naap ऑडियो सेव नहीं करता।'):'';
   $('mic-lang').textContent=preferences.speechLanguage==='hi-IN'?'हिन्दी':'EN';
   $('voice-settings').setAttribute('aria-label',words('Voice settings','आवाज़ की सेटिंग'));
   document.querySelector('.mic-status-line').hidden=!active&&!speaking;
   const example=$('coach-text').textContent;
   $('mic-button').title=example;
   $('voice-settings').title=provider.name(provider.id)+' · '+words('Voice settings','आवाज़ की सेटिंग');
-  $('mic-button').classList.toggle('manual',provider.sarvam);
-  $('voice-reply').hidden = (!active || nextAsked) && !['trailing','repeated'].includes(customFeedback);
+  $('mic-button').classList.toggle('manual',provider.cloud);
+  $('voice-reply').hidden = !$('shop-reply').hidden || (!active || nextAsked) && !['trailing','repeated'].includes(customFeedback);
   $('voice-reply').textContent = feedbackMessage();
   $('mic-button').classList.toggle('is-active',active);
   $('mic-button').classList.toggle('is-speaking',speaking);
@@ -1105,7 +1277,9 @@ function renderSpeech() {
   $('mic-label').textContent = t(!hasRecognition?'voiceUnavailable':active?'stopSession':'startSession');
   $('mic-detail').textContent = t(!hasRecognition?'useText':speaking?'replyDetail':active?'stopDetail':'micDetail');
   const labelKey = !hasRecognition ? 'unsupported' : speechStatus === 'idle' ? 'micReady' : speechStatus;
-  $('mic-status').textContent=provider.checking ? t('checkingProvider') : t(labelKey);
+  $('mic-status').textContent=provider.checking ? t('checkingProvider') :
+    comparing ? words('Comparing one clip… Mic paused','एक क्लिप की तुलना हो रही है… माइक रुका है') :
+    t(labelKey).replace('{service}',service);
   provider.paint({active, status:speechStatus, button:$('mic-button'), label:$('mic-label'),
     hint:$('mic-detail'), message:$('mic-status')});
   if(!active&&!speaking&&hasRecognition){
@@ -1113,14 +1287,14 @@ function renderSpeech() {
       !state.draft && currentOrder()?words('Speak a change','बदलाव बोलें'):t('startSession');
     const suggestion=nextAsked ? (preferences.speechLanguage==='hi-IN'?'“'+question.hi+'”':'“'+question.label+'”') :
       example.length>65?example.split(',').slice(0,2).join(',')+'…”':example;
-    const mode=provider.sarvam ? ($('send-mode')?.value==='tap'?words('Tap to send','बटन दबाकर'):words('Pause to send','रुकने पर भेजें')) : provider.name(provider.id);
+    const mode=provider.cloud ? service+' · '+($('send-mode')?.value==='tap'?words('Tap to send','बटन दबाकर'):words('Pause to send','रुकने पर भेजें')) : provider.name(provider.id);
     $('mic-detail').textContent=mode+' · '+(nextAsked?words('Say a number','नाप बोलें'):suggestion);
   }
   $('mic-state-dot').className=`mic-state-dot ${voiceErrorKey?'error':speechStatus==='listening'?'listening':speaking?'speaking':''}`;
   $('voice-error').hidden=!voiceErrorKey;
-  if(voiceErrorKey) $('voice-error').textContent=t(voiceErrorKey);
+  if(voiceErrorKey) $('voice-error').textContent=t(voiceErrorKey).replace('{service}',service);
 }
-function restartListening(delay=provider.sarvam ? 100 : 350) {
+function restartListening(delay=provider.cloud ? 100 : 350) {
   clearTimeout(restartTimer);
   if (pendingFit || !sessionWanted || speaking || !provider.available) return;
   speechStatus='restarting';
@@ -1134,7 +1308,7 @@ function beginListening() {
   speechStatus='starting';
   renderSpeech();
   let instance;
-  const serviceError = provider.sarvam ? 'sarvamFailed' : 'micService';
+  const serviceError = provider.cloud ? 'speechFailed' : 'micService';
   try {instance=provider.create();}
   catch { micFailure(serviceError);return; }
   recognition=instance;
@@ -1159,14 +1333,14 @@ function beginListening() {
     restartListening();
   };
   const browserWatch=()=>{
-    if(provider.sarvam) return;
+    if(provider.cloud) return;
     clearTimeout(startWatch);
     startWatch=setTimeout(quietBrowser,25000);
   };
   instance.onstart=()=>{
     if(instance!==recognition || !sessionWanted || speaking){try{instance.abort();}catch{}return;}
     clearTimeout(startWatch);
-    if(provider.sarvam) watch(62000); else browserWatch();
+    if(provider.cloud) watch(62000); else browserWatch();
     starting=false;listening=true;speechStatus='listening';renderSpeech();
   };
   turns.begin();
@@ -1174,7 +1348,7 @@ function beginListening() {
   watch(15000);
   const held=instance.onlimit;
   instance.onlimit=()=>{ if(instance===recognition){clearTimeout(startWatch); held?.();} };
-  if(provider.sarvam) instance.onspeechend=()=>{
+  if(provider.cloud) instance.onspeechend=()=>{
     if(instance!==recognition || !sessionWanted || speaking) return;
     watch(24000);
     listening=false;speechStatus='transcribing';renderSpeech();
@@ -1183,6 +1357,7 @@ function beginListening() {
   instance.onresult=event=>{
     if(instance!==recognition || !sessionWanted || speaking) return;
     browserWatch();
+    speechMs=instance.elapsed ?? null;
     gotInput=true;
     emptyStarts=0;
     silenceRestarts=0;
@@ -1191,10 +1366,10 @@ function beginListening() {
   instance.onerror=event=>{
     if(instance!==recognition || speaking) return;
     starting=false;listening=false;
-    if(['no-speech','aborted'].includes(event.error) && !provider.sarvam && sessionWanted) return quietBrowser();
+    if(['no-speech','aborted'].includes(event.error) && !provider.cloud && sessionWanted) return quietBrowser();
     // A single quiet clip or an empty transcript needn't end the fitting.
     // Never automatically replay audio or retry network and quota failures.
-    if(event.error==='no-speech' && provider.sarvam && !instance.manual &&
+    if(event.error==='no-speech' && provider.cloud && !instance.manual &&
        sessionWanted && !state.pendingConfirmation && !silenceRestarts && !gotInput) {
       ++silenceRestarts;
       clearTimeout(startWatch);
@@ -1204,6 +1379,7 @@ function beginListening() {
       return;
     }
     if(event.error==='too-long' && event.transcript){
+      speechMs=instance.elapsed ?? null;
       const field=$('command-input');
       if(!field.value.trim()||field.dataset.recovery===field.value){
         field.value=event.transcript;
@@ -1216,7 +1392,7 @@ function beginListening() {
       }
     }
     const errors={'too-long':'micTooLong','limit':'micLimit','not-allowed':'micBlocked','service-not-allowed':'micBlocked','audio-capture':'micMissing','network':'micNetwork','no-speech':'micSilent','language-not-supported':'micLanguage'};
-    micFailure(event.error==='sarvam-failed' ? 'sarvamFailed' : errors[event.error] || serviceError);
+    micFailure(event.error==='speech-failed' ? 'speechFailed' : errors[event.error] || serviceError);
   };
   instance.onend=()=>{
     if(instance!==recognition) return;
@@ -1225,7 +1401,7 @@ function beginListening() {
     if(!gotInput && ++emptyStarts>=3){
       micFailure('idleSpeech');return;
     }
-    turns.end(provider.sarvam);
+    turns.end(provider.cloud);
     if(sessionWanted && !speaking && !turns.pending) restartListening();
     else if(!speaking) {speechStatus=turns.pending?'checkingSpeech':'idle';renderSpeech();}
   };
@@ -1242,6 +1418,8 @@ function micFailure(key){
   render();
 }
 function stopVoice({cancelSpeech=true}={}) {
+  if(sessionWanted) $('compare-next').checked=false;
+  comparing=false;
   const cancelled=!!pendingFit;
   cancelFit();
   sessionWanted=false;listening=false;starting=false;
@@ -1289,7 +1467,7 @@ function say(text) {
     if(failed) showToast(t('playbackFail'));
     speechStatus='idle';renderSpeech();
     // Leave a gap after TTS so the recognizer cannot hear its own tail.
-    if(sessionWanted) restartListening(provider.sarvam ? 320 : 700);
+    if(sessionWanted) restartListening(provider.cloud ? 320 : 700);
   };
   utterance.onend=()=>finish();
   utterance.onerror=()=>finish(true);
@@ -1460,23 +1638,24 @@ if(!provider.available && !provider.checking) $('command-details').open=true;
 
 $('lang-en').addEventListener('click',()=>changeLanguage('en'));
 $('lang-hi').addEventListener('click',()=>changeLanguage('hi'));
+$('compare-next').onchange=()=>{if($('compare-next').checked)$('clip-comparison').hidden=true;renderSpeech();};
 $('speech-language').addEventListener('change',event=>{stopVoice();preferences.speechLanguage=event.target.value;persist();renderCoach();renderSpeech();});
 $('auto-readback').addEventListener('change',event=>{
   preferences.autoReadback=event.target.checked;persist();
   if(!preferences.autoReadback && speaking){
     speechEpoch++;clearTimeout(speechTimer);speaking=false;if(hasSynthesis)speechSynthesis.cancel();
-    if(sessionWanted)restartListening(provider.sarvam ? 320 : 700);else{speechStatus='idle';renderSpeech();}
+    if(sessionWanted)restartListening(provider.cloud ? 320 : 700);else{speechStatus='idle';renderSpeech();}
   }
 });
 $('mic-button').addEventListener('click',()=>{
   if(sessionWanted){
-    if(!provider.sarvam) stopVoice();
+    if(!provider.cloud) stopVoice();
     else if(speaking){
       speechEpoch++;
       clearTimeout(speechTimer);
       speaking=false;
       if(hasSynthesis) speechSynthesis.cancel();
-      restartListening(provider.sarvam ? 320 : 700);
+      restartListening(provider.cloud ? 320 : 700);
     } else if(listening && provider.canSend) recognition?.stop();
     return;
   }
@@ -1664,6 +1843,11 @@ function renderCoach() {
   const item=currentItem(), d=state.draft;
   const prompt=(example,hint)=>{ $('coach-text').textContent='“'+example+'”'; $('coach-note').textContent=hint; };
   const pick=(en,hi)=>preferences.speechLanguage==='hi-IN'?hi:en;
+  if (state.dailyPending || ['remove','approve'].includes(state.memory?.kind))return prompt(pick('Confirm','पक्का'),'');
+  if (state.memory?.kind==='choices')return prompt(pick('First one','पहला वाला'),'');
+  if (state.memory?.kind==='found')return prompt(pick('Repeat preferred fit','इसी फिट में बनाओ'),'');
+  if(state.lastIntent==='askBasis')return prompt(pick('Body or finished garment','शरीर या तैयार कपड़ा'),'');
+  if (state.fitHold)return prompt(pick('Say the final number','पूरा नाप फिर बोलें'),'');
   if (state.pendingCheck) return prompt(pick('Keep previous','पहले जैसा रखो'),words('Or say the final measurement in inches.','या पूरा नाप इंच में बोलें।'));
   if (state.pendingChoice) return prompt(pick('First one','पहला वाला'),words('Example only. Check the slip number and choose the correct one.','यह एक उदाहरण है। पर्ची का सही नंबर जाँचकर चुनें।'));
   if (state.pendingAdjustment) return prompt(pick(primaryField(item).label,primaryField(item).hi),words('Name the measurement to adjust.','बदलने वाले नाप का नाम बोलें।'));
@@ -1677,6 +1861,7 @@ function renderCoach() {
     return prompt(pick('New kurta for Meera','मीरा का नया कुर्ता'),words('Start with a name, then speak the measurements.','पहले नाम बोलें, फिर नाप।'));
   }
   if (!d && trial && !trial.result) return prompt(pick('Repeat order one','रवि के पिछले नाप से नया कुर्ता'),t('taskOnly'));
+  if (!d && item.basis==='finished'&&!state.approvedFits?.some(f=>sameFit(f,item))) return prompt(pick('Remember this fit','यह फिट याद रखो'),'');
   if (!d) return prompt(pick('Repeat this order', 'इसी नाप से नया ऑर्डर'),
     words('Keep this slip and reuse its measurements.','यह पर्ची रखकर नाप फिर इस्तेमाल करें।'));
   if (state.pendingConfirmation) return prompt(pick('Confirm','पक्का'),t('reviewHint'));
@@ -1721,6 +1906,12 @@ function showGuide() {
     ['Read back','नाप सुनाओ'],
     ['Confirm','पक्का'],
     ['Show Ravi','रवि दिखाओ'],
+    ['Remember this fit as blue Diwali','यह फिट याद रखो'],
+    ['Repeat Ravi’s preferred kurta','रवि का एक और कुर्ता, पिछली पसंद वाली फिटिंग'],
+    ['Keep previous','पहले जैसा रखो'],
+    ['What’s due today?','आज क्या काम है?'],
+    ['What should I do first?','सबसे पहले क्या करना चाहिए?'],
+    ['Mark N001 ready','N001 तैयार करो'],
     ['Repeat order one','रवि के पिछले नाप से नया कुर्ता'],
     ['Edit order one','नाप बदलो'],
     ['Stop listening','माइक बंद']
@@ -1764,7 +1955,7 @@ async function previewBackup(file) {
           const data=JSON.stringify({...incoming,updatedAt:new Date().toISOString()});
           localStorage.setItem(STORAGE_KEY,data);
           savedRaw=data;
-          state=incoming.state;
+          state=checkAgainstHistory(incoming.state,incoming.preferences.language==='hi');
           preferences=incoming.preferences;
           practiceBook=sample;lastChanges={};latestSource='';customFeedback='restored';
           $('search').value='';closeDialog();translateInterface();render();showToast(t('restored'));

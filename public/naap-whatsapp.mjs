@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const site = 'https://naap-fitting-book.sarthakgupta496399.chatgpt.site'
+const site = 'https://naap-voice-lab.sarthakgupta496399.chatgpt.site'
 const host = '127.0.0.1'
 const port = 39741
 const base = join(homedir(), '.naap-whatsapp')

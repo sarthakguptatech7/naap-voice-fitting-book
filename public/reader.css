@@ -93,3 +93,5 @@ dialog::backdrop{background:#173b34a8}
 #pickup progress{min-width:32px;width:100%;max-width:180px;accent-color:var(--rust);height:12px}
 #clip-clock{white-space:nowrap;font-size:.87rem;font-variant-numeric:tabular-nums}
 #end-voice{margin-left:auto;flex-shrink:0}
+
+#provider-controls select{appearance:none;min-height:44px;padding-right:2rem;background-image:linear-gradient(45deg,transparent 50%,#174e40 50%),linear-gradient(135deg,#174e40 50%, transparent 50%);background-size:6px 6px,6px 6px;background-repeat:no-repeat;background-position:right 17px center,right 11px center}

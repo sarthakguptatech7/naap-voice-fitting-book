@@ -1,5 +1,5 @@
-const CACHE = 'naap-workbook-v11';
-const SHELL = ['./','./index.html','./home.css','./home.mjs','./sample.mjs','./fitting.webp','./book.html','./?book=1','./styles.css','./keypad.mjs','./workday.mjs','./interpret.mjs','./kurta.mjs','./garments.mjs','./plates.mjs','./provider.mjs','./sarvam-mic.mjs','./mobile.mjs','./whatsapp.mjs','./app.mjs','./entry.mjs','./check.mjs','./pass.mjs','./qr.mjs','./reader.mjs','./reader.css','./reader-voice.mjs','./core.mjs','./backup.mjs','./slip.mjs','./speech.mjs','./labels.mjs','./trial.mjs','./manifest.webmanifest'];
+const CACHE = 'naap-workbook-lab-v3';
+const SHELL = ['./','./index.html','./home.css','./home.mjs','./sample.mjs','./fitting.webp','./book.html','./?book=1','./styles.css','./keypad.mjs','./workday.mjs','./daybook.mjs','./shop.mjs','./yaad.mjs','./yaad-search.mjs','./interpret.mjs','./kurta.mjs','./garments.mjs','./plates.mjs','./provider.mjs','./sarvam-mic.mjs','./mobile.mjs','./whatsapp.mjs','./app.mjs','./entry.mjs','./check.mjs','./pass.mjs','./qr.mjs','./reader.mjs','./reader.css','./reader-voice.mjs','./core.mjs','./backup.mjs','./slip.mjs','./speech.mjs','./labels.mjs','./trial.mjs','./manifest.webmanifest'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
 });

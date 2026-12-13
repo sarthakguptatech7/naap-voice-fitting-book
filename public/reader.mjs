@@ -98,11 +98,11 @@ function openReader(){
   function paintStatus(){
     const map={
       idle:['Mic off','माइक बंद'],listening:['Listening…','सुन रहे हैं…'],starting:['Starting…','शुरू हो रहा है…'],
-      transcribing:['Sarvam is transcribing… Mic paused','Sarvam आवाज़ लिख रहा है… माइक रुका है'],
+      transcribing:['{service} is transcribing… Mic paused','{service} आवाज़ लिख रहा है… माइक रुका है'],
       checking:['Checking your words… Mic paused','निर्देश जाँच रहे हैं… माइक रुका है'],
       speaking:['Reading back… Mic paused','सुना रहे हैं… माइक रुका है'],unsupported:['Use the text field below','नीचे लिखकर जाँचें']
     };
-    $('status').textContent=w(...(map[status]||map.idle));
+    $('status').textContent=w(...(map[status]||map.idle)).replace('{service}',provider.name(provider.id));
     $('mic').textContent=voice.active()||status==='speaking'?w('Stop','रोकें'):w('Start mic','माइक शुरू करें');
     $('mic').classList.toggle('hot',status==='listening');
     $('mic').disabled=!voice.available || provider.checking;
@@ -184,13 +184,13 @@ function openReader(){
     $('field').textContent=label(s.key);
     $('method').textContent=w(...(content[s.key]||['Use the start and end points agreed with the tailor.','दर्ज़ी के तय किए दोनों बिंदुओं के बीच नापें।']));
     draw();paintResult();paintStatus();
-    provider.render(['sarvam-failed','limit','network','silent','capture','other'].includes(failure));
+    provider.render(['speech-failed','limit','network','silent','capture','other'].includes(failure));
     $('speak').textContent=w('Read aloud','सुनें');
     $('speak').hidden=!window.speechSynthesis;
     const issues={
       'too-long':['Recording reached 28 seconds. Check the text and enter one complete reading.','28 सेकंड पूरे हुए। लिखे शब्द जाँचें और एक पूरा नाप डालें।'],
-      limit:['Sarvam’s speech limit was reached. Switch to Browser if available, or type below.','Sarvam की सीमा पूरी हुई। ब्राउज़र चुनें या नीचे लिखें।'],
-      'sarvam-failed':['Sarvam couldn’t transcribe that clip. Start the mic to say it again, or type below.','Sarvam आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],
+      limit:['{service}’s speech limit was reached. Switch to Browser if available, or type below.','{service} की सीमा पूरी हुई। ब्राउज़र चुनें या नीचे लिखें।'],
+      'speech-failed':['{service} couldn’t transcribe that clip. Start the mic to say it again, or type below.','{service} आवाज़ नहीं लिख सका। माइक शुरू करके फिर बोलें या नीचे लिखें।'],
       capture:['No microphone audio. Check the selected mic, close apps using it, and try again in Safari or Chrome.','माइक से आवाज़ नहीं मिली। सही माइक चुनें, दूसरे ऐप बंद करें और Safari या Chrome में फिर कोशिश करें।'],
       denied:['Microphone blocked. Allow it in site settings or use the text field.','माइक की अनुमति दें या नीचे लिखें।'],
       silent:['No clear speech came through. Move closer and try “Tap to send” if available.','आवाज़ साफ़ नहीं मिली। माइक के पास बोलें और हो सके तो “बटन दबाकर” चुनें।'],
@@ -200,7 +200,7 @@ function openReader(){
       tts:['Audio playback unavailable. Check the displayed reading.','आवाज़ उपलब्ध नहीं। स्क्रीन पर नाप देखें।'],
       other:['Speech unavailable. Restart or use the command field.','माइक फिर शुरू करें या नीचे लिखें।']
     };
-    $('warning').textContent=failure?w(...(issues[failure]||issues.other)):'';
+    $('warning').textContent=failure?w(...(issues[failure]||issues.other)).replace('{service}',provider.name(provider.id)):'';
     $('label').textContent=w('Or type a reading or command','या नाप अथवा निर्देश लिखें');
     $('answer').placeholder=w('Tape reading in inches','फीते का नाप इंच में');
     $('send').textContent=w('Enter','भेजें');
@@ -261,7 +261,7 @@ function openReader(){
   };
   $('close').onclick=()=>$('pop').close();
   $('mic').onclick=()=>{
-    if(voice.active() && provider.sarvam){
+    if(voice.active() && provider.cloud){
       if(status==='speaking') voice.say('');
       else if(status==='listening' && provider.canSend) voice.send();
     } else if(voice.active() || status==='speaking') voice.stop();

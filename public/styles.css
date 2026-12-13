@@ -485,3 +485,38 @@ footer button{flex:none}
  #customer-mobile{padding:9px 7px}
 }
 #wa-review{flex:1 0 100%;font-size:14px;background:var(--soft);color:var(--green);border-radius:7px;padding:9px 12px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+
+/* One shared response area directly under the mic, within reach on mobile. */
+#shop-shortcuts,#preferred-line,.shop-head,.shop-buttons{display:flex;align-items:center;justify-content:space-between;gap:.45rem 1rem;flex-wrap:wrap}
+#shop-shortcuts{padding:0 0 .25rem;border-bottom:1px dashed var(--line);margin:4px 0 9px;gap:2px}
+#shop-shortcuts button,#preferred-line button,.shop-head button{min-height:42px;color:var(--green);font-size:.9rem;font-weight:650;text-decoration:underline;text-decoration-color:#a2b6a9;text-underline-offset:4px}
+#shop-shortcuts button:last-child,#preferred-line button{color:#85531b;text-decoration-color:#d2b77a}
+#preferred-line{font-size:.9rem;line-height:1.35;color:#576859;margin:7px 0 0;gap:2px 12px;overflow-wrap:anywhere}
+#preferred-line span:first-child{font-weight:700;color:#80531f;margin:6px 0 0}
+#shop-reply{background:#eef5ed;border:1px solid #bdcebd;border-left:4px solid #256851;border-radius:9px;margin:15px 0;padding:12px 16px;font-size:1rem;overflow-wrap:anywhere;scroll-margin:80px 0 112px}
+#shop-reply.needs-check{background:#fff3de;border-color:#ddb97e;border-left-color:#b45923;color:#683419}
+.shop-head{font-size:1.06rem;min-height:28px}
+.shop-head button{min-height:32px}
+#shop-reply p{margin:4px 0 1px}
+.shop-buttons{justify-content:flex-start;margin:13px 0 2px;gap:8px}
+.shop-buttons .button{min-height:44px;font-size:.94rem}
+.shop-buttons .button-outline{background:var(--sheet)}
+.shop-list{display:grid;max-height:218px;overflow:auto;gap:4px;margin-top:10px}
+.shop-list button{min-height:44px;background:var(--sheet);text-align:left;border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:.94rem}
+.preferred-measures{font-weight:650;padding:.45rem 0;line-height:1.8}
+.tag-field{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.92rem;font-weight:600;margin:14px 0}
+.tag-field input{flex:1;min-width:min(200px,100%);font-size:1rem}
+@media(max-width:600px){#shop-reply{padding:10px 12px}.shop-buttons .button{flex:1 1 auto;padding:8px}.tag-field input{width:100%}#preferred-line{font-size:.875rem}#preferred-line>span:not(:first-child){display:none}}
+
+.preview-fit :is(.measure-head,.measure-body,.sheet-actions,.job-fields,#garment-control,#customer-contact,#saved-actions,#order-progress,#preferred-line,#fitting-meta,#source-panel){display:none!important}
+.preview-fit .fitting-sheet{padding-bottom:1.2rem}
+
+#speech-options #compare-setting{grid-column:1/-1;line-height:1.5;cursor:pointer}
+#compare-next{flex-shrink:0;accent-color:#ffcf6f}
+#clip-comparison{font-size:1rem;line-height:1.45;padding:12px 0;border-top:1px dashed #86a799;overflow-wrap:anywhere}
+#clip-comparison>div{display:flex;flex-wrap:wrap;gap:3px 14px;padding-top:8px}
+#clip-comparison b{min-width:14rem;font-weight:650;color:#ffda8b}
+#clip-comparison button{color:#fff5da;text-decoration:underline;background:none;border:0;padding:10px 0;min-height:40px;font:inherit}
+#transcript-source,#voice-disclosure{font-size:.875rem}
+
+#provider-controls select{appearance:none;min-height:44px;padding-right:2rem;background-image:linear-gradient(45deg,transparent 50%,#174e40 50%),linear-gradient(135deg,#174e40 50%, transparent 50%);background-size:6px 6px,6px 6px;background-repeat:no-repeat;background-position:right 17px center,right 11px center}
