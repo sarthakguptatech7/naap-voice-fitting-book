@@ -6,7 +6,7 @@ function fixture(t) {
   const nodes = new Map();
   const element = id => {
     if (!nodes.has(id)) nodes.set(id, {
-      options:[{},{}], querySelector:key=>element(id+' '+key),
+      options:[{},{},{}], querySelector:key=>element(id+' '+key),
       before() {}, focus() {}
     });
     return nodes.get(id);
@@ -22,7 +22,7 @@ function fixture(t) {
   set('sessionStorage',{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)});
   set('navigator',{mediaDevices:{getUserMedia(){}}});
   set('AudioContext',class {});
-  set('fetch',async()=>({status:200,json:async()=>({available:true})}));
+  set('fetch',async()=>({status:200,json:async()=>({sarvam:true,elevenlabs:true})}));
   const view = {button:{},label:{},hint:{},message:{}};
   const p = speechProvider({
     words:en=>en, onReady:()=>p.render(false), onChange:()=>p.close(), onEnd:()=>p.close()
@@ -35,7 +35,7 @@ function fixture(t) {
 test('tap mode only enables send for a live utterance and survives an automatic restart', async t => {
   const {p,view,paint,element}=fixture(t);
   await p.probe();
-  assert.equal(p.sarvam,true);
+  assert.equal(p.cloud,true);
   const mode=element('provider-controls #send-options select');
   mode.value='tap';
   mode.onchange();
@@ -80,4 +80,27 @@ test('a delayed capability check never replaces an active browser microphone', a
   assert.equal(p.checking,false);
   assert.equal(p.id,'browser');
   assert.equal(element('provider-controls #send-options').hidden,true);
+});
+
+test('every engine is selectable and both cloud engines share the recorder and tap mode',async t=>{
+  const {p,element,paint,view}=fixture(t);
+  await p.probe();
+  const menu=element('provider-controls select');
+  assert.equal(p.id,'sarvam');
+  assert.deepEqual(menu.options.map(o=>o.textContent),['Browser','Sarvam','ElevenLabs']);
+  menu.value='elevenlabs';menu.onchange();
+  p.render(false);
+  assert.equal(p.canCompare,true);
+  assert.equal(p.id,'elevenlabs');
+  assert.match(element('provider-controls p').textContent,/ElevenLabs/);
+  const mode=element('provider-controls #send-options select');
+  mode.value='tap';mode.onchange();
+  const a=p.create();
+  assert.equal(a.manual,true);assert.equal(a.provider,'elevenlabs');
+  paint('listening');a.onvoicechange(true);
+  assert.equal(view.label.textContent,'Send now');
+  menu.value='browser';menu.onchange();p.render(false);
+  assert.equal(p.cloud,false);assert.equal(p.canCompare,false);
+  assert.equal(element('provider-controls #send-options').hidden,true);
+  assert.equal(p.canSend,false);
 });

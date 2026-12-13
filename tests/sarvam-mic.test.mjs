@@ -180,7 +180,7 @@ test('bad payloads and network failures never turn into commands', async () => {
     h.feed(500);
     h.mic.stop();
     await settle();
-    assert.deepEqual(h.events, ['start', 'upload', 'sarvam-failed', 'end']);
+    assert.deepEqual(h.events, ['start', 'upload', 'speech-failed', 'end']);
   }
 });
 
@@ -405,7 +405,7 @@ test('late transcripts are discarded on cancellation or upload timeout', async (
     assert.equal(h.calls[0].signal.aborted, true);
     finish(result('confirm'));
     await settle();
-    assert.deepEqual(h.events, abort ? ['start', 'upload'] : ['start', 'upload', 'sarvam-failed', 'end']);
+    assert.deepEqual(h.events, abort ? ['start', 'upload'] : ['start', 'upload', 'speech-failed', 'end']);
     assert.equal(h.timers.size, 0);
   }
 });
@@ -458,4 +458,40 @@ test('a session remembers a failed worklet so later turns do not wait again', as
   assert.equal(h.calls.length, 1);
   session.close();
   assert.equal(h.timers.size, 0);
+});
+
+test('ElevenLabs uses the exact same silence detector and only sends to the chosen provider',async()=>{
+  const h=setup();
+  h.mic.provider='elevenlabs'; h.mic.lang='hi-IN';
+  await h.start();h.feed(700);h.feed(1350,0);await settle();
+  assert.deepEqual(h.calls.map(c=>c.url),['/api/speech?lang=hi-IN&provider=elevenlabs']);
+  assert.equal(h.events[2].results[0][0].transcript,'सवा बाईस');
+  assert.equal(h.calls[0].released,true);
+});
+test('an opted-in comparison uses identical audio, and only the selected engine may produce an action',async()=>{
+  for(const status of [200,429]){
+    let count=0,reports;
+    const h=setup({reply:()=>++count===1?result('chest 38',status):result('confirm')});
+    h.mic.provider='elevenlabs';h.mic.manual=true;
+    h.mic.compareNext=()=>true;h.mic.onComparison=value=>{reports=value;};
+    await h.start();h.feed(500);h.mic.stop();await settle();
+    assert.equal(h.calls.length,2);assert.deepEqual(h.calls[0].body,h.calls[1].body);
+    assert.deepEqual(reports.map(r=>r.provider),['elevenlabs','sarvam']);
+    assert.equal(reports[1].transcript,'confirm');
+    assert.ok(reports.every(r=>r.elapsed>=0));
+    assert.equal(h.events.filter(e=>e.results).length,status===200?1:0);
+    if(status===200) assert.equal(h.events[2].results[0][0].transcript,'chest 38');
+    else assert.equal(h.events[2],'limit');
+  }
+});
+test('cancelling a comparison stops both uploads and discards late transcripts',async()=>{
+  const resolvers=[];
+  const h=setup({reply:()=>new Promise(resolve=>resolvers.push(resolve))});
+  h.mic.compareNext=()=>true;
+  h.mic.onComparison=()=>assert.fail('stale comparison');
+  await h.start();h.feed(500);h.mic.stop();h.mic.abort();
+  assert.equal(h.calls.length,2);
+  assert.ok(h.calls.every(c=>c.signal.aborted));
+  resolvers.forEach(r=>r(result('confirm')));await settle();
+  assert.deepEqual(h.events,['start','upload']);
 });

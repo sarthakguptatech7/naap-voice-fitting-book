@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { once } from 'node:events'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-const site = 'https://naap-fitting-book.sarthakgupta496399.chatgpt.site'
+const site = 'https://naap-voice-lab.sarthakgupta496399.chatgpt.site'
 const url = 'http://127.0.0.1:39741'
 const headers = {Origin:site,'Content-Type':'application/json','X-Naap-Token':'Test'}
 const example = {id:'a'.repeat(64),mobile:'919000000000',text:'*Naap · N001 · v1*\nसाड़ी\nExample • ४५'}

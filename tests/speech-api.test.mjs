@@ -128,3 +128,56 @@ test('Node serves the same speech route and never serves the private module',asy
     assert.equal((await fetch(base+'/speech-api.mjs')).status,404);
   } finally { await new Promise(resolve=>server.close(resolve)); }
 });
+
+test('only server-configured providers appear, without leaking either key or falling back',async()=>{
+  const get=provider=>new Request(origin+'/api/speech?provider='+provider);
+  const one={elevenKey:'only-eleven',reserve:localBudget()};
+  assert.deepEqual(await (await speechApi(get('all'),one)).json(),{sarvam:false,elevenlabs:true});
+  assert.deepEqual(await (await speechApi(get('all'),{...one,key})).json(),{sarvam:true,elevenlabs:true});
+  assert.equal((await speechApi(clip(),one)).status,503);
+  for(const id of ['browser','other','elevenlabs&provider=sarvam','all']){
+    const req=clip();
+    const r=await speechApi(new Request(req.url+'&provider='+id,req),{...one,key});
+    assert.equal(r.status,400);
+  }
+});
+test('Scribe sends one bounded WAV with mixed-language hints, and returns only the plain transcript',async()=>{
+  for(const lang of ['hi-IN','en-IN']){
+    const req=clip(lang);
+    const r=await speechApi(new Request(req.url+'&provider=elevenlabs',req),{
+      key,elevenKey:'eleven-fixture',reserve:localBudget(),async send(url,init){
+        assert.equal(url,'https://api.elevenlabs.io/v1/speech-to-text');
+        assert.equal(init.headers.get('xi-api-key'),'eleven-fixture');
+        assert.equal(init.headers.has('api-subscription-key'),false);
+        assert.equal(init.redirect,'manual');
+        const form=await new Response(init.body,{headers:init.headers}).formData();
+        assert.equal(form.get('file').size,32044);
+        assert.equal(form.get('language_code'),lang.slice(0,2));
+        assert.equal(form.get('secondary_language_codes'),lang==='hi-IN'?'en':'hi');
+        assert.equal(form.get('model_id'),'scribe_v3');
+        assert.equal(form.get('tag_audio_events'),'false');
+        const hints=form.getAll('keyterms');
+        assert.ok(hints.length>0 && hints.length<=50);
+        for(const term of ['आस्तीन','सवा','साढ़े','पौने','chest','waist','length','kurta']) assert.ok(hints.includes(term));
+        assert.ok(hints.every(term=>term.length<=50 && !/[\d०-९]/u.test(term)));
+        assert.equal(form.get('numbers_format'),lang==='hi-IN'?'words':'digits');
+        return Response.json({text:'  आस्तीन 22.5 inch. ',transcript:'confirm',words:[{text:'hidden'}]});
+      }
+    });
+    const payload=await r.json();
+    assert.deepEqual(payload,{transcript:'आस्तीन 22.5 inch.'});
+    assert.equal(checkTurn(startCheck(exampleCheck()),payload.transcript,'voice').pending.q,90);
+  }
+});
+test('ElevenLabs errors never forward a command or trigger a second request',async()=>{
+  for(const [reply,expected] of [[{text:key},502],[{text:'eleven-fixture'},502],[{text:''},422],[{transcript:'Confirm'},502],[401,502],[429,429]]){
+    const req=clip(), next=new Request(req.url+'&provider=elevenlabs',req);
+    let calls=0;
+    const r=await speechApi(next,{key,elevenKey:'eleven-fixture',reserve:localBudget(),async send(){
+      calls++;
+      return typeof reply==='number'?new Response('internal',{status:reply}):Response.json(reply);
+    }});
+    assert.equal(r.status,expected);assert.equal(calls,1);
+    assert.doesNotMatch(await r.text(),/internal|fixture|transcript|Confirm/);
+  }
+});

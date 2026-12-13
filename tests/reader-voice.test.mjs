@@ -26,7 +26,7 @@ function setup({ mic = true, speech = true, sarvam = false } = {}) {
     };
   }
   const audio = readerVoice({
-    provider: sarvam ? {available:true, sarvam:true, create:()=>new runtime.webkitSpeechRecognition(), close:()=>runtime.closed=true} : undefined,
+    provider: sarvam ? {available:true, cloud:true, create:()=>new runtime.webkitSpeechRecognition(), close:()=>runtime.closed=true} : undefined,
     lang: () => language,
     onTurn(text) { calls.push(text); return 'Read ' + text; },
     onStatus: key => statuses.push(key),
@@ -228,10 +228,10 @@ test('native browser activity at the old timeout gets time for the final words',
 });
 
 test('a stalled or oversized recording terminates cleanly without applying late speech', () => {
-  for (const reason of ['too-long','limit','sarvam-failed']) {
+  for (const reason of ['too-long','limit','speech-failed']) {
     const h = setup({sarvam:true});
     h.audio.start();
-    if (reason === 'sarvam-failed') {
+    if (reason === 'speech-failed') {
       h.audio.send();
       h.tick(25000);
     } else h.inputs[0].onerror({error:reason});
